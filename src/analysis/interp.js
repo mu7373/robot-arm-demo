@@ -29,6 +29,34 @@ export const DEFAULT_MAX_JOINT_SPEED = Object.freeze([
 /** 单段最短时长（秒）。防止两点几乎重合时 T→0、速度爆表。 */
 export const MIN_SEGMENT_DURATION = 0.35;
 
+function normalizePoses(posesRad) {
+  if (!Array.isArray(posesRad) || posesRad.length < 2) {
+    throw new Error('[interp] buildMovjProgram 至少需要 2 个示教位姿');
+  }
+  return posesRad.map((pose, poseIndex) => {
+    if (!Array.isArray(pose) || pose.length !== JOINT_NAMES.length) {
+      throw new TypeError(
+        `[interp] 位姿 ${poseIndex + 1} 必须包含 ${JOINT_NAMES.length} 个关节角`
+      );
+    }
+    const q = pose.map(Number);
+    if (!q.every(Number.isFinite)) {
+      throw new TypeError(`[interp] 位姿 ${poseIndex + 1} 含有非有限关节角`);
+    }
+    return q;
+  });
+}
+
+function validateMaxSpeed(maxSpeedRad) {
+  const speeds = Array.isArray(maxSpeedRad) ? maxSpeedRad : [maxSpeedRad];
+  if (Array.isArray(maxSpeedRad) && maxSpeedRad.length !== JOINT_NAMES.length) {
+    throw new TypeError(`[interp] maxSpeedRad 必须包含 ${JOINT_NAMES.length} 项`);
+  }
+  if (!speeds.every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+    throw new TypeError('[interp] maxSpeedRad 必须是有限正数');
+  }
+}
+
 /**
  * 把示教位姿序列编译成 MOVJ 程序。
  *
@@ -52,12 +80,23 @@ export function buildMovjProgram(posesRad, opts = {}) {
     loop = false
   } = opts;
 
-  if (!Array.isArray(posesRad) || posesRad.length < 2) {
-    throw new Error('[interp] buildMovjProgram 至少需要 2 个示教位姿');
-  }
-  const scale = Math.min(1, Math.max(0.01, Number(speedScale) || 1));
+  const normalizedPoses = normalizePoses(posesRad);
+  validateMaxSpeed(maxSpeedRad);
 
-  const seq = loop ? [...posesRad, posesRad[0]] : posesRad;
+  const rawScale = Number(speedScale);
+  if (!Number.isFinite(rawScale) || rawScale <= 0) {
+    throw new TypeError('[interp] speedScale 必须是有限正数');
+  }
+  const scale = Math.min(1, Math.max(0.01, rawScale));
+
+  const acc = Number(accelRatio);
+  if (!Number.isFinite(acc) || acc <= 0 || acc > 0.5) {
+    throw new RangeError('[interp] accelRatio 必须在 (0, 0.5] 内');
+  }
+
+  const seq = loop
+    ? [...normalizedPoses, normalizedPoses[0].slice()]
+    : normalizedPoses;
   const segments = [];
   let t0 = 0;
 
@@ -89,7 +128,7 @@ export function buildMovjProgram(posesRad, opts = {}) {
   return {
     segments,
     totalDuration: t0,
-    accelRatio,
+    accelRatio: acc,
     speedScale: scale,
     posesRad: seq,
     loop
@@ -104,6 +143,13 @@ export function buildMovjProgram(posesRad, opts = {}) {
  * @returns {{q:number[], segIndex:number, s:number, u:number, done:boolean}}
  */
 export function sampleProgram(program, t) {
+  if (!program || !Array.isArray(program.segments) || !program.segments.length ||
+      !Number.isFinite(program.totalDuration) || program.totalDuration <= 0) {
+    throw new TypeError('[interp] sampleProgram 收到无效程序');
+  }
+  if (typeof t !== 'number' || !Number.isFinite(t)) {
+    throw new TypeError('[interp] 采样时间必须是有限秒数');
+  }
   const T = program.totalDuration;
   const tt = Math.min(Math.max(t, 0), T);
 
@@ -133,6 +179,12 @@ export function sampleProgram(program, t) {
 export function programTimeline(program, opts = {}) {
   const fps = opts.fps ?? 120;
   const duration = opts.duration ?? program.totalDuration;
+  if (typeof fps !== 'number' || !Number.isFinite(fps) || fps <= 0) {
+    throw new TypeError('[interp] fps 必须是有限正数');
+  }
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) {
+    throw new TypeError('[interp] duration 必须是有限非负数');
+  }
   const steps = Math.max(2, Math.round(duration * fps));
   const out = [];
   for (let k = 0; k <= steps; k++) {

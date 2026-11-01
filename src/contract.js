@@ -3,15 +3,15 @@
  * 计算机图形与动画 · CM11 · 机械臂仿真
  *
  * ── 事实源（唯一）
- *   1) 模型1/images/joint_map.json  关节名、转轴、限位单位deg
+ *   1) assets/joint_map.json  关节名、限位单位 deg（其中的转轴描述与 GLB 不符）
  *   2) 运行时 GLB 里各关节节点的静止旋转(qZero)   —— 非单位阵，必须保留
  *   不依赖 GLB extras（模型1 的 GLB 完全没有 extras）
  *   不依赖 robot_spec.yaml / robot.urdf（那两份臂长 3.33，与 GLB 的 6.54 不是同一台）
  *
  * ── 约定
  *   · 关节角内部一律弧度，只有界面显示才转角度
- *   · 关节绕【节点局部 +Z】旋转（joint_map.json 的 convention 原文）
- *   · 位姿 = qZero ⊗ Rz(θ)，不是直接把 rotation 覆盖成 θ
+ *   · 关节绕【节点局部 +Y】旋转（GLB 几何实测，见 analysis/axisDecision.md）
+ *   · 位姿 = qZero ⊗ Ry(θ)，不是直接把 rotation 覆盖成 θ
  *   · 位姿一律走 getTCPPose()，关节角一律走 getJointAnglesRad()
  *
  * ── 用法
@@ -35,11 +35,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
  * 常量
  * ══════════════════════════════════════════════════════════════ */
 
-/** 运动轴：模型1 的 5 个关节全部绕节点局部 +Z（右手定则）。 */
-// GLB 导出后，Blender 局部 +Z 对应 GLB 局部 +Y
-export const LOCAL_AXIS = Object.freeze(
-    new THREE.Vector3(0, 1, 0)
-);
+/** 运动轴：GLB 几何实测的 5 个关节全部绕节点局部 +Y。 */
+export const LOCAL_AXIS = Object.freeze(new THREE.Vector3(0, 1, 0));
 
 /** MOVJ 默认每个关节的最大速度 rad/s。教学用保守值，调用方可覆盖。 */
 export const DEFAULT_MAX_JOINT_SPEED = Object.freeze([
@@ -166,12 +163,8 @@ export class RobotController {
     const specs = normalizeSpec(jointMap);
     const joints = [];
     const missingNode = [];
-    const badAxis = [];
 
     for (const js of specs) {
-      const axisName = String(js.axis ?? 'z').toLowerCase();
-      if (axisName !== 'z') badAxis.push(`${js.name}:${js.axis}`);
-
       const nodeName = js.node || js.name;
       const node = this.robot.getObjectByName(nodeName, true);
       if (!node) { missingNode.push(nodeName); continue; }
@@ -194,12 +187,6 @@ export class RobotController {
       });
     }
 
-    if (badAxis.length) {
-      throw new Error(
-        '[contract] 只支持"绕节点局部 +Z 旋转"的约定，以下关节不符：' + badAxis.join(', ') +
-        '\n          若换模型，请先确认 joint_map.json 的 convention 与节点实测一致。'
-      );
-    }
     if (missingNode.length) {
       throw new Error(
         '[contract] GLB 里找不到这些关节节点：' + missingNode.join(', ') +
@@ -231,14 +218,16 @@ export class RobotController {
 
   /**
    * 驱动单关节。内部钳制，返回实际生效的弧度。
-   * 注意不是覆盖 rotation，而是 qZero ⊗ Rz(θ) —— 丢掉 qZero 会让整条臂姿态全错。
+   * 注意不是覆盖 rotation，而是 qZero ⊗ Ry(θ) —— 丢掉 qZero 会让整条臂姿态全错。
    */
   setJoint(joint, angleRad) {
     if (!joint || !joint.node) throw new Error('[contract] setJoint 收到无效的 joint');
-    const a = clamp(Number(angleRad) || 0, joint.lower, joint.upper);
+    if (typeof angleRad !== 'number' || !Number.isFinite(angleRad)) {
+      throw new TypeError('[contract] 关节角必须是有限弧度数');
+    }
+    const a = clamp(angleRad, joint.lower, joint.upper);
     joint.angle = a;
-    joint.node.quaternion.copy(joint.qZero)
-    .multiply(_dq.setFromAxisAngle(joint.axis, a));
+    joint.node.quaternion.copy(joint.qZero).multiply(_dq.setFromAxisAngle(LOCAL_AXIS, a));
     return a;
   }
 
@@ -248,9 +237,13 @@ export class RobotController {
 
   /** 一次性设整组关节角（弧度）。 */
   setAllJoints(radArray) {
+    if (!Array.isArray(radArray) || radArray.length !== this.joints.length ||
+        !radArray.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      throw new TypeError(`[contract] 需要 ${this.joints.length} 个有限弧度数`);
+    }
     const out = [];
     for (let i = 0; i < this.joints.length; i++) {
-      out.push(this.setJoint(this.joints[i], radArray?.[i] ?? 0));
+      out.push(this.setJoint(this.joints[i], radArray[i]));
     }
     return out;
   }
@@ -316,6 +309,23 @@ export class RobotController {
    */
   jointInterp(poseA, poseB, s, opts = {}) {
     const { profile = 'trapezoid', accelRatio = 0.2 } = opts;
+    if (!Array.isArray(poseA) || !Array.isArray(poseB) || poseA.length === 0 ||
+        poseA.length !== poseB.length ||
+        !poseA.every((v) => typeof v === 'number' && Number.isFinite(v)) ||
+        !poseB.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      throw new TypeError('[contract] jointInterp 需要两个等长的有限弧度数组');
+    }
+    if (typeof s !== 'number' || !Number.isFinite(s)) {
+      throw new TypeError('[contract] jointInterp 进度必须是有限数');
+    }
+    if (!['trapezoid', 'linear', 'smoothstep'].includes(profile)) {
+      throw new RangeError(`[contract] 不支持的插值曲线：${profile}`);
+    }
+    if (profile === 'trapezoid' &&
+        (typeof accelRatio !== 'number' || !Number.isFinite(accelRatio) ||
+         accelRatio <= 0 || accelRatio > 0.5)) {
+      throw new RangeError('[contract] accelRatio 必须在 (0, 0.5] 内');
+    }
     let u;
     if (profile === 'linear') {
       u = clamp(s, 0, 1);
@@ -333,6 +343,17 @@ export class RobotController {
    * 有了 T，进度就是 s = t/T，速度倍率直接乘在 T 上 —— 面板那个 10%~100% 就落在这里。
    */
   static jointSpaceDuration(poseA, poseB, maxSpeedRad = DEFAULT_MAX_JOINT_SPEED) {
+    if (!Array.isArray(poseA) || !Array.isArray(poseB) || poseA.length === 0 ||
+        poseA.length !== poseB.length ||
+        !poseA.every((v) => typeof v === 'number' && Number.isFinite(v)) ||
+        !poseB.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      throw new TypeError('[contract] jointSpaceDuration 需要两个等长的有限弧度数组');
+    }
+    const speeds = Array.isArray(maxSpeedRad) ? maxSpeedRad : [maxSpeedRad];
+    if ((Array.isArray(maxSpeedRad) && maxSpeedRad.length !== poseA.length) ||
+        !speeds.every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+      throw new TypeError('[contract] 最大关节速度必须是有限正数，且与位姿等长');
+    }
     let T = 0;
     for (let i = 0; i < poseA.length; i++) {
       const w = Array.isArray(maxSpeedRad) ? maxSpeedRad[i] : maxSpeedRad;

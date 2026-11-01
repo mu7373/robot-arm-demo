@@ -3,11 +3,12 @@
 <head>
 <meta charset="UTF‑8">
 <title>jointControl 自检</title>
+<link rel="icon" href="data:,">
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
   }
 }
 </script>
@@ -77,7 +78,7 @@ async function runControlTest(){
   check(Math.abs(aUnder - j0.lower) < EPS, `检查2-b：超下限被钳到 ${j0.lower.toFixed(6)}`, `实际 ${aUnder}`);
   check(Math.abs(aSafe - safeVal) < EPS,   `检查2-c：限位内正常值原样生效`, `实际 ${aSafe}`);
 
-  // 检查2-d：姿态必须是 qZero ⊗ Rz(θ)，0 弧度时要还原成原始静止姿态
+  // 检查2-d：姿态必须是 qZero ⊗ Ry(θ)，0 弧度时要还原成原始静止姿态
   setJointAngle(THREE, j0, 0);
   check(quatDiff(j0.node.quaternion, j0.qZero) < 1e-6, "检查2-d：0 弧度时节点回到 qZero 静止姿态");
 

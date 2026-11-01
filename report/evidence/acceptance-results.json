@@ -1,0 +1,77 @@
+{
+  "done": true,
+  "title": "潘舒雅项目验收测试",
+  "generatedAt": "2026-11-01T04:58:41.937Z",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/154.0.0.0 Safari/537.36",
+  "location": "http://127.0.0.1:8123/acceptance_test.html",
+  "tests": [
+    {
+      "name": "资源路径与页面入口",
+      "status": "PASS",
+      "detail": "10 个入口/资源均为 HTTP 200；GLB 11.17 MiB；Three.js 使用本地依赖",
+      "elapsedMs": 23.200000047683716
+    },
+    {
+      "name": "真实模型加载与关节识别",
+      "status": "PASS",
+      "detail": "robot_articulated.glb 加载成功；J1–J5 与 tcp 齐全；运动轴为局部 +Y",
+      "elapsedMs": 145.39999997615814
+    },
+    {
+      "name": "关节限位与 qZero 保持",
+      "status": "PASS",
+      "detail": "J1 超上/下限均钳制；回零四元数误差 0.00e+0 rad",
+      "elapsedMs": 0
+    },
+    {
+      "name": "角度转换",
+      "status": "PASS",
+      "detail": "7 组 deg → rad → deg 往返误差 ≤ 1e-12；180° = π",
+      "elapsedMs": 0
+    },
+    {
+      "name": "工具/用户坐标变换",
+      "status": "PASS",
+      "detail": "四点法 RMS 1.05e-15；三点法正交误差 0.00e+0；坐标往返 < 1e-10",
+      "elapsedMs": 0.3999999761581421
+    },
+    {
+      "name": "急停与复位安全链",
+      "status": "PASS",
+      "detail": "急停立即冻结；急停中拒绝使能；复位后保持失能；重新使能后才恢复运动",
+      "elapsedMs": 2.5
+    },
+    {
+      "name": "A/B 插值与记录接口联调",
+      "status": "PASS",
+      "detail": "2 段，36 帧；A 控制器成功消费 B 插值并由 B 记录器采集 TCP",
+      "elapsedMs": 1.399999976158142
+    },
+    {
+      "name": "重复执行无残留",
+      "status": "PASS",
+      "detail": "连续执行 2 次，各 18 帧；帧号、样本和终点均独立一致",
+      "elapsedMs": 0.3999999761581421
+    },
+    {
+      "name": "异常输入防护",
+      "status": "PASS",
+      "detail": "关节数量、NaN/Infinity、程序维度、采样时间、TCP、记录上限、共线标定均被拒绝",
+      "elapsedMs": 0.10000002384185791
+    },
+    {
+      "name": "a–d 成果物验收",
+      "status": "PASS",
+      "detail": "a：示教/标定代码已测；b：12 位姿 + 闭环动画；c/d：图表与原始 JSON 均可读取",
+      "elapsedMs": 14.800000071525574
+    },
+    {
+      "name": "浏览器未捕获错误",
+      "status": "PASS",
+      "detail": "0 个 error / unhandledrejection"
+    }
+  ],
+  "pass": 11,
+  "fail": 0,
+  "ok": true
+}

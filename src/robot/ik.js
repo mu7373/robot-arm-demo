@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 
-const LOCAL_Z = new THREE.Vector3(0, 0, 1);
+const LOCAL_Y = new THREE.Vector3(0, 1, 0);
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -79,7 +79,7 @@ export function solvePositionIK({
       const jq = new THREE.Quaternion();
       joint.node.getWorldPosition(jp);
       joint.node.getWorldQuaternion(jq);
-      const axis = LOCAL_Z.clone().applyQuaternion(jq).normalize();
+      const axis = LOCAL_Y.clone().applyQuaternion(jq).normalize();
       const r = new THREE.Vector3().subVectors(tip, jp);
       return new THREE.Vector3().crossVectors(axis, r);
     });

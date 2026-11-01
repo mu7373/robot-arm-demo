@@ -22,6 +22,7 @@ npm start            # 起本地服务，默认 8123
 |---|---|
 | `http://127.0.0.1:8123/index.html` | 示教器界面（要求 a、b） |
 | `http://127.0.0.1:8123/analysis_test.html` | B 侧分析工作台（FK 验证、轨迹、可达区域） |
+| `http://127.0.0.1:8123/acceptance_test.html` | 潘舒雅负责的自动验收（限位、转换、标定、急停、联调、资源、重复执行） |
 
 **必须走 http://，不能双击 file:// 打开**——ES Module 和 .glb 会被同源策略拦掉。
 
@@ -70,6 +71,8 @@ report/                  全部成果物
   anim_circle.gif           要求 b：MOVJ 连续执行动画（50 帧）
   trajectory.json / workspace.json   图表背后的原始数据
 report.docx              实验报告
+report/acceptance-checklist.md  a~d 自动/人工验收清单与证据规范
+report/test-report.md           统一测试报告模板
 ```
 
 ---

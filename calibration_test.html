@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>标定工作台 · 工具坐标系 / 用户坐标系</title>
+<link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1218; }
   #stage { position: fixed; left: 404px; right: 392px; top: 0; bottom: 0; }
@@ -29,8 +30,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
   }
 }
 </script>
@@ -162,7 +163,7 @@ window.pendant = pendant;
 window.calibration = calibration;
 
 /**
- * 关节链路自检：关节真实姿态必须等于 qZero ⊗ Rz(θ)。
+ * 关节链路自检：关节真实姿态必须等于 qZero ⊗ Ry(θ)。
  * 如果控制台里 qZero 长度不是 1，或者"反解角"和"设定角"对不上，
  * 说明有代码直接写了 node.quaternion / node.rotation（把静止旋转 qZero 丢了），
  * 模型就会像"零件散开"一样。
@@ -170,7 +171,7 @@ window.calibration = calibration;
 function checkRig() {
   const rows = ctl.joints.map((j) => {
     const rel = j.qZero.clone().invert().multiply(j.node.quaternion);
-    const fromQuat = 2 * Math.atan2(rel.z, rel.w) * 180 / Math.PI;
+    const fromQuat = 2 * Math.atan2(rel.y, rel.w) * 180 / Math.PI;
     const angleDeg = (Number(j.angle) || 0) * 180 / Math.PI;
     return {
       关节: j.name,
@@ -189,15 +190,9 @@ function checkRig() {
 }
 
 window.view = {
-    scene,
-    camera,
-    controls,
-    robot,
-    toolTip,
-    renderer,
-    joints: ctl.joints,
-    controller: ctl,
-    checkRig
+  scene, camera, controls, robot, toolTip, renderer,
+  joints: ctl.joints,
+  checkRig
 };
 
 // 标定准备姿态：让臂弯起来，四个姿态和三个示教点都够得着

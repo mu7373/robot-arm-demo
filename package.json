@@ -5,6 +5,7 @@
   "type": "module",
   "description": "实验一 机械臂仿真：模型导入、关节运动控制与示教器界面（计算机图形与动画 · CM11）",
   "scripts": {
+    "test": "npm run verify",
     "start": "node server.mjs",
     "verify": "node tools/verify_fk.mjs && node tools/verify_fk_scene.mjs && python tools/verify_fk.py",
     "dump": "python tools/dump_model.py",

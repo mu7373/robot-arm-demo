@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潘舒雅 · 项目自动验收</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0d1117; color: #d7e0ea; }
+  main { width: min(1120px, calc(100% - 32px)); margin: 28px auto 56px; }
+  h1 { margin: 0 0 8px; font: 700 25px/1.2 system-ui, sans-serif; }
+  .sub { color: #91a3b6; line-height: 1.7; }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin: 18px 0; }
+  button { border: 1px solid #3d5368; border-radius: 8px; padding: 8px 13px; background: #1c2d3d; color: #e8f2fb; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #summary { margin-left: auto; padding: 6px 11px; border: 1px solid #34485a; border-radius: 999px; color: #9eb0c1; }
+  #summary.pass { color: #52e0a4; border-color: #277352; }
+  #summary.fail { color: #ff8e8e; border-color: #8b3d3d; }
+  table { width: 100%; border-collapse: collapse; background: #111820; border: 1px solid #273747; }
+  th, td { border-bottom: 1px solid #273747; padding: 9px 11px; text-align: left; vertical-align: top; }
+  th { color: #91a3b6; background: #151f29; font-weight: 600; }
+  td:nth-child(1) { width: 76px; font-weight: 700; }
+  td:nth-child(2) { width: 180px; color: #a8bdd0; }
+  tr.pass td:first-child { color: #52e0a4; }
+  tr.fail td:first-child { color: #ff7777; }
+  tr.running td:first-child { color: #ffd166; }
+  .detail { color: #8294a7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #pendant-fixture { position: fixed; left: -10000px; top: 0; width: 390px; }
+  .links { margin-top: 16px; color: #8da2b7; }
+  .links a { color: #76c7ff; margin-right: 16px; }
+</style>
+<script>
+  window.__acceptanceRuntimeErrors = [];
+  window.addEventListener('error', (event) => {
+    window.__acceptanceRuntimeErrors.push(event.message || String(event.error || 'window error'));
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    window.__acceptanceRuntimeErrors.push(String(event.reason?.message || event.reason || 'unhandled rejection'));
+  });
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<main>
+  <h1>潘舒雅 · 项目自动验收</h1>
+  <div class="sub">覆盖 a–d 验收、关节限位、角度转换、坐标变换、急停、异常输入、A/B 接口联调、资源路径与重复执行。测试直接加载真实 GLB，不使用伪造模型。</div>
+  <div class="toolbar">
+    <button id="run" type="button">重新运行</button>
+    <button id="export" type="button" disabled>导出 JSON</button>
+    <span id="summary">等待运行</span>
+  </div>
+  <table aria-label="验收测试结果">
+    <thead><tr><th>结果</th><th>测试项</th><th>证据 / 错误</th></tr></thead>
+    <tbody id="results"></tbody>
+  </table>
+  <div class="links">
+    <a href="./index.html">主示教器</a>
+    <a href="./analysis_test.html">分析工作台</a>
+    <a href="./calibration_test.html">标定工作台</a>
+    <a href="./report/acceptance-checklist.md">人工验收清单</a>
+  </div>
+</main>
+<div id="pendant-fixture" aria-hidden="true"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { RobotController, LOCAL_AXIS } from './src/contract.js';
+import { createPendant } from './src/robot/pendant.js';
+import { degToRad, radToDeg } from './src/analysis/fk.js';
+import {
+  buildMovjProgram, sampleProgram, programTimeline, checkProgram
+} from './src/analysis/interp.js';
+import { SampleRecorder, analyzeSamples } from './src/analysis/recorder.js';
+import {
+  solveToolFromPoses, makeUserFrame, pointToUser, pointToBase,
+  rotationToUser, verifyUserFrame, roundTripError
+} from './src/robot/calibration.js';
+
+const $ = (id) => document.getElementById(id);
+const resultsEl = $('results');
+const summaryEl = $('summary');
+const runBtn = $('run');
+const exportBtn = $('export');
+const EPS = 1e-9;
+let lastReport = null;
+let activePendant = null;
+
+const assert = (condition, message = '断言失败') => {
+  if (!condition) throw new Error(message);
+};
+const near = (a, b, eps = EPS) => Math.abs(a - b) <= eps;
+const nearVec = (a, b, eps = EPS) =>
+  a.length === b.length && a.every((v, i) => near(v, b[i], eps));
+const expectThrow = (fn, label) => {
+  let threw = false;
+  try { fn(); } catch { threw = true; }
+  assert(threw, `${label} 未拒绝非法输入`);
+};
+
+function row(status, name, detail) {
+  const tr = document.createElement('tr');
+  tr.className = status.toLowerCase();
+  [status, name, detail].forEach((text, index) => {
+    const td = document.createElement('td');
+    td.textContent = text;
+    if (index === 2) td.className = 'detail';
+    tr.appendChild(td);
+  });
+  resultsEl.appendChild(tr);
+  return tr;
+}
+
+async function fetchOk(path, minBytes = 1) {
+  const response = await fetch(path, { cache: 'no-store' });
+  assert(response.ok, `${path} → HTTP ${response.status}`);
+  const body = await response.arrayBuffer();
+  assert(body.byteLength >= minBytes, `${path} 内容过小：${body.byteLength} B`);
+  return { path, bytes: body.byteLength, type: response.headers.get('content-type') || '' };
+}
+
+function matrixRows(matrix4) {
+  const e = matrix4.elements;
+  return [[e[0], e[4], e[8]], [e[1], e[5], e[9]], [e[2], e[6], e[10]]];
+}
+
+function poseForFixedTip(axis, angle, offset, fixedPoint) {
+  const R = matrixRows(new THREE.Matrix4().makeRotationAxis(axis, angle));
+  const rotated = [
+    R[0][0] * offset[0] + R[0][1] * offset[1] + R[0][2] * offset[2],
+    R[1][0] * offset[0] + R[1][1] * offset[1] + R[1][2] * offset[2],
+    R[2][0] * offset[0] + R[2][1] * offset[1] + R[2][2] * offset[2]
+  ];
+  return { p: fixedPoint.map((v, i) => v - rotated[i]), R };
+}
+
+async function runAll() {
+  runBtn.disabled = true;
+  exportBtn.disabled = true;
+  resultsEl.replaceChildren();
+  summaryEl.className = '';
+  summaryEl.textContent = '运行中…';
+  window.__acceptanceRuntimeErrors.length = 0;
+  activePendant?.dispose();
+  activePendant = null;
+  $('pendant-fixture').replaceChildren();
+
+  const report = {
+    title: '潘舒雅项目验收测试',
+    generatedAt: new Date().toISOString(),
+    userAgent: navigator.userAgent,
+    location: location.href,
+    tests: []
+  };
+  const tests = [];
+  const test = (name, fn) => tests.push({ name, fn });
+  let controller;
+  let jointMap;
+
+  test('资源路径与页面入口', async () => {
+    const resources = [
+      ['./index.html', 1000], ['./analysis_test.html', 1000], ['./calibration_test.html', 1000],
+      ['./src/contract.js', 1000], ['./src/analysis/interp.js', 1000],
+      ['./src/analysis/recorder.js', 1000], ['./assets/joint_map.json', 1000],
+      ['./assets/program-circle.json', 100], ['./assets/robot_articulated.glb', 1000000],
+      ['./node_modules/three/build/three.module.js', 100000]
+    ];
+    const got = [];
+    for (const [path, size] of resources) got.push(await fetchOk(path, size));
+    return `${got.length} 个入口/资源均为 HTTP 200；GLB ${(got[8].bytes / 1024 / 1024).toFixed(2)} MiB；Three.js 使用本地依赖`;
+  });
+
+  test('真实模型加载与关节识别', async () => {
+    const response = await fetch('./assets/joint_map.json', { cache: 'no-store' });
+    jointMap = await response.json();
+    controller = new RobotController();
+    const loaded = await controller.loadRobot('./assets/robot_articulated.glb', jointMap);
+    assert(loaded.joints.length === 5, `实际关节数 ${loaded.joints.length}`);
+    assert(loaded.tcp?.name === 'tcp', 'TCP 节点未识别');
+    assert(loaded.joints.map((j) => j.name).join(',') === 'J1,J2,J3,J4,J5', '关节顺序错误');
+    assert(nearVec(LOCAL_AXIS.toArray(), [0, 1, 0]), '局部运动轴不是 +Y');
+    return 'robot_articulated.glb 加载成功；J1–J5 与 tcp 齐全；运动轴为局部 +Y';
+  });
+
+  test('关节限位与 qZero 保持', () => {
+    const j = controller.joints[0];
+    assert(near(controller.setJoint(j, j.upper + 10), j.upper), '上限钳制失败');
+    assert(near(controller.setJoint(j, j.lower - 10), j.lower), '下限钳制失败');
+    controller.setJoint(j, 0);
+    assert(j.node.quaternion.angleTo(j.qZero) < 1e-6, '0° 未恢复 qZero');
+    controller.resetPose();
+    return `J1 超上/下限均钳制；回零四元数误差 ${j.node.quaternion.angleTo(j.qZero).toExponential(2)} rad`;
+  });
+
+  test('角度转换', () => {
+    for (const deg of [-180, -120, -30.5, 0, 45, 120, 180]) {
+      assert(near(radToDeg(degToRad(deg)), deg, 1e-12), `${deg}° 往返失败`);
+    }
+    assert(near(degToRad(180), Math.PI, 1e-12), '180° 不等于 π');
+    return '7 组 deg → rad → deg 往返误差 ≤ 1e-12；180° = π';
+  });
+
+  test('工具/用户坐标变换', () => {
+    const offset = [0.35, -0.2, 1.15];
+    const fixed = [4.2, -1.3, 2.7];
+    const poses = [
+      poseForFixedTip(new THREE.Vector3(1, 0, 0), 0, offset, fixed),
+      poseForFixedTip(new THREE.Vector3(1, 0, 0), Math.PI / 2, offset, fixed),
+      poseForFixedTip(new THREE.Vector3(0, 1, 0), Math.PI / 2, offset, fixed),
+      poseForFixedTip(new THREE.Vector3(0, 0, 1), Math.PI / 2, offset, fixed)
+    ];
+    const solved = solveToolFromPoses(poses);
+    assert(nearVec(solved.offset, offset, 1e-8), `工具偏移错误：${solved.offset}`);
+    const points = [[1, 2, 3], [4, 2, 3], [2, 2, -1]];
+    const frame = makeUserFrame(...points);
+    const verify = verifyUserFrame(frame, points);
+    const checkPoint = [2.3, -0.7, 5.1];
+    const userPoint = pointToUser(frame, checkPoint);
+    assert(nearVec(pointToBase(frame, userPoint), checkPoint, 1e-10), '基座/用户坐标往返失败');
+    assert(roundTripError(frame, [...points, checkPoint]) < 1e-10, '往返误差过大');
+    const userR = rotationToUser(frame, matrixRows(new THREE.Matrix4()));
+    assert(userR.flat().every(Number.isFinite), '姿态矩阵变换产生非法数');
+    return `四点法 RMS ${solved.rms.toExponential(2)}；三点法正交误差 ${verify.maxOrthogonality.toExponential(2)}；坐标往返 < 1e-10`;
+  });
+
+  test('急停与复位安全链', () => {
+    controller.resetPose();
+    activePendant = createPendant({
+      container: '#pendant-fixture', controller, autoTick: false, title: '验收夹具'
+    });
+    activePendant.enable();
+    activePendant.setSpeedPercent(100);
+    activePendant.setPoseDeg([30, 0, 0, 0, 0]);
+    for (let i = 0; i < 5; i++) activePendant.update(0.1);
+    assert(controller.getJointAnglesDeg()[0] > 1, '使能后未运动');
+    activePendant.emergencyStop();
+    const stopped = controller.getJointAnglesRad().slice();
+    activePendant.setPoseDeg([-30, 0, 0, 0, 0]);
+    for (let i = 0; i < 10; i++) activePendant.update(0.1);
+    assert(nearVec(controller.getJointAnglesRad(), stopped, 1e-12), '急停后仍在运动');
+    assert(!activePendant.enable(), '急停中不应允许使能');
+    activePendant.resetEmergency();
+    assert(activePendant.getState().mode === 'disabled', '解除急停后应保持失能');
+    for (let i = 0; i < 5; i++) activePendant.update(0.1);
+    assert(nearVec(controller.getJointAnglesRad(), stopped, 1e-12), '解除急停后自动运动');
+    activePendant.enable();
+    activePendant.setPoseDeg([0, 0, 0, 0, 0]);
+    for (let i = 0; i < 10; i++) activePendant.update(0.1);
+    assert(Math.abs(controller.getJointAnglesDeg()[0]) < 1e-6, '重新使能后未恢复运动');
+    return '急停立即冻结；急停中拒绝使能；复位后保持失能；重新使能后才恢复运动';
+  });
+
+  test('A/B 插值与记录接口联调', () => {
+    const q0 = [0, 0, 0, 0, 0];
+    const q1 = [20, -20, 30, 10, -15].map(degToRad);
+    const q2 = [-15, 10, -25, 20, 15].map(degToRad);
+    const program = buildMovjProgram([q0, q1, q2], { speedScale: 0.8 });
+    const limits = {
+      lower: controller.joints.map((j) => j.lower),
+      upper: controller.joints.map((j) => j.upper)
+    };
+    const checked = checkProgram(program, limits);
+    assert(checked.ok, checked.issues.join('；'));
+    const recorder = new SampleRecorder({ autoTimestamp: false });
+    recorder.start({ source: 'A 调 B 联调测试' });
+    for (const frame of programTimeline(program, { fps: 30 })) {
+      controller.setAllJoints(frame.q);
+      recorder.push({ t: frame.t, jointsRad: frame.q, tcp: controller.getTCPPose(), segIndex: frame.segIndex });
+    }
+    const data = recorder.stop();
+    const metrics = analyzeSamples(data.samples);
+    assert(data.samples.length > 10, '录制帧数过少');
+    assert(metrics.pathLength > 0, 'TCP 路径长度为 0');
+    assert(nearVec(data.samples.at(-1).jointsRad, q2, 1e-9), '终点关节角错误');
+    return `${checked.segmentCount} 段，${data.samples.length} 帧；A 控制器成功消费 B 插值并由 B 记录器采集 TCP`;
+  });
+
+  test('重复执行无残留', () => {
+    const q0 = [0, 0, 0, 0, 0];
+    const q1 = [12, -18, 24, 8, -10].map(degToRad);
+    const program = buildMovjProgram([q0, q1, q0], { speedScale: 1 });
+    const execute = () => {
+      const recorder = new SampleRecorder({ autoTimestamp: false });
+      recorder.start({ run: 'repeat' });
+      for (const frame of programTimeline(program, { fps: 24 })) {
+        controller.setAllJoints(frame.q);
+        recorder.push({ t: frame.t, jointsRad: frame.q, tcp: controller.getTCPPose() });
+      }
+      return recorder.stop();
+    };
+    const first = execute();
+    const second = execute();
+    assert(first.samples.length === second.samples.length, '两次帧数不一致');
+    assert(first.samples[0].frame === 0 && second.samples[0].frame === 0, '帧号未在新运行归零');
+    assert(first.meta.sampleCount === second.meta.sampleCount, '记录器元数据残留');
+    assert(nearVec(first.samples.at(-1).jointsRad, second.samples.at(-1).jointsRad), '重复执行终点不一致');
+    return `连续执行 2 次，各 ${first.samples.length} 帧；帧号、样本和终点均独立一致`;
+  });
+
+  test('异常输入防护', () => {
+    expectThrow(() => controller.setAllJoints([0, 0]), '关节数量错误');
+    expectThrow(() => controller.setAllJoints([0, 0, NaN, 0, 0]), 'NaN 关节角');
+    expectThrow(() => buildMovjProgram([[0, 0], [1, 1]]), '错误维度位姿');
+    expectThrow(() => buildMovjProgram([[0, 0, 0, 0, 0], [0, 0, Infinity, 0, 0]]), 'Infinity 位姿');
+    expectThrow(() => sampleProgram(buildMovjProgram([
+      [0, 0, 0, 0, 0], [0.1, 0, 0, 0, 0]
+    ]), NaN), 'NaN 采样时间');
+    expectThrow(() => new SampleRecorder({ maxSamples: 0 }), '非法记录上限');
+    const recorder = new SampleRecorder({ autoTimestamp: false });
+    recorder.start();
+    expectThrow(() => recorder.push({ t: -1, jointsRad: [0, 0, 0, 0, 0], tcp: [0, 0, 0] }), '负时间');
+    expectThrow(() => recorder.push({ t: 0, jointsRad: [0, 0, 0, 0, 0], tcp: [0, NaN, 0] }), '非法 TCP');
+    expectThrow(() => makeUserFrame([0, 0, 0], [1, 0, 0], [2, 0, 0]), '三点共线');
+    return '关节数量、NaN/Infinity、程序维度、采样时间、TCP、记录上限、共线标定均被拒绝';
+  });
+
+  test('a–d 成果物验收', async () => {
+    const programData = await (await fetch('./assets/program-circle.json')).json();
+    assert(Array.isArray(programData.posesDeg) && programData.posesDeg.length >= 4, '要求 b 示教位姿不足 4 个');
+    await fetchOk('./report/anim_circle.gif', 10000);
+    await fetchOk('./report/fig_trajectory.png', 10000);
+    await fetchOk('./report/trajectory.json', 100);
+    await fetchOk('./report/fig_workspace.png', 10000);
+    await fetchOk('./report/workspace.json', 100);
+    const trajectoryData = await (await fetch('./report/trajectory.json', { cache: 'no-store' })).json();
+    const workspaceData = await (await fetch('./report/workspace.json', { cache: 'no-store' })).json();
+    assert(trajectoryData.samples > 0 && trajectoryData.duration_s > 0, '轨迹 JSON 缺少有效统计');
+    assert(workspaceData.nSamples > 0 && workspaceData.seed !== undefined, '可达域 JSON 缺少有效统计');
+    const circle = buildMovjProgram(
+      programData.posesDeg.map((pose) => pose.map(degToRad)),
+      { loop: true }
+    );
+    assert(circle.segments.length === programData.posesDeg.length, '闭环段数与示教点数不一致');
+    return `a：示教/标定代码已测；b：${programData.posesDeg.length} 位姿 + 闭环动画；c/d：图表与原始 JSON 均可读取`;
+  });
+
+  for (const item of tests) {
+    const started = performance.now();
+    try {
+      const detail = await item.fn();
+      const elapsedMs = performance.now() - started;
+      report.tests.push({ name: item.name, status: 'PASS', detail, elapsedMs });
+      row('PASS', item.name, `${detail}\n${elapsedMs.toFixed(1)} ms`);
+    } catch (error) {
+      const elapsedMs = performance.now() - started;
+      const detail = error?.stack || String(error);
+      report.tests.push({ name: item.name, status: 'FAIL', detail, elapsedMs });
+      row('FAIL', item.name, detail);
+    }
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const runtimeErrors = window.__acceptanceRuntimeErrors.slice();
+  if (runtimeErrors.length) {
+    report.tests.push({ name: '浏览器未捕获错误', status: 'FAIL', detail: runtimeErrors.join('\n') });
+    row('FAIL', '浏览器未捕获错误', runtimeErrors.join('\n'));
+  } else {
+    report.tests.push({ name: '浏览器未捕获错误', status: 'PASS', detail: '0 个 error / unhandledrejection' });
+    row('PASS', '浏览器未捕获错误', '0 个 error / unhandledrejection');
+  }
+
+  report.pass = report.tests.filter((t) => t.status === 'PASS').length;
+  report.fail = report.tests.filter((t) => t.status === 'FAIL').length;
+  report.ok = report.fail === 0;
+  lastReport = report;
+  window.__acceptance = { done: true, ...report };
+  summaryEl.textContent = report.ok
+    ? `全部通过 ${report.pass}/${report.tests.length}`
+    : `失败 ${report.fail}，通过 ${report.pass}`;
+  summaryEl.className = report.ok ? 'pass' : 'fail';
+  runBtn.disabled = false;
+  exportBtn.disabled = false;
+}
+
+runBtn.addEventListener('click', () => runAll());
+exportBtn.addEventListener('click', () => {
+  if (!lastReport) return;
+  const blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'acceptance-results.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+window.__acceptance = { done: false };
+runAll();
+</script>
+</body>
+</html>

@@ -77,6 +77,7 @@ server.listen(PORT, HOST, () => {
   console.log(`\n  robot-arm-demo 静态服务已启动`);
   console.log(`  本机：     http://127.0.0.1:${PORT}/analysis_test.html`);
   console.log(`  示教器：   http://127.0.0.1:${PORT}/index.html`);
+  console.log(`  自动验收： http://127.0.0.1:${PORT}/acceptance_test.html`);
 
   if (HOST === '0.0.0.0') {
     const nets = networkInterfaces();

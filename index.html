@@ -1,0 +1,283 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实验一 · 机械臂示教器</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1218; }
+  * { box-sizing: border-box; }
+  #stage { position: fixed; inset: 0 390px 0 320px; }
+  #stage canvas { display: block; }
+  #panel { position: fixed; top: 12px; right: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+  #program { position: fixed; inset: 0 auto 0 0; width: 320px; padding: 18px; overflow: auto; background: #161d26; border-right: 1px solid #2b3644; color: #dfe6f0; font: 13px/1.5 system-ui, "Microsoft YaHei", sans-serif; }
+  #program h1 { margin: 0; font-size: 17px; }
+  #program h2 { margin: 20px 0 8px; font-size: 13px; color: #94b6d5; }
+  #program p, #program small { color: #91a2b7; }
+  #program a { color: #7cc5ff; margin-right: 12px; }
+  #program button { border: 1px solid #3a4c5c; border-radius: 7px; padding: 7px 10px; margin: 2px 3px 2px 0; background: #263645; color: #eaf2fa; cursor: pointer; font: inherit; }
+  #program button:disabled { opacity: .45; cursor: not-allowed; }
+  #program button:hover:not(:disabled) { border-color: #66baff; }
+  #program #play { background: #19567f; }
+  #program #stop { background: #5b292d; }
+  #status { padding: 9px; margin: 12px 0; min-height: 45px; border: 1px solid #344554; border-radius: 7px; background: #101821; white-space: pre-wrap; }
+  #status.error { color: #ff9696; border-color: #8d4343; }
+  #poseList { padding-left: 24px; max-height: 180px; overflow: auto; color: #aebed0; font-variant-numeric: tabular-nums; }
+  #result { margin-top: 12px; color: #aebed0; font-variant-numeric: tabular-nums; }
+  @media (max-width: 1100px) { #stage { left: 0; right: 0; bottom: 45vh; } #program { top: 55vh; bottom: 0; width: 50%; } #panel { top: 55vh; bottom: 0; right: 0; width: 50%; } }
+  @media (max-width: 650px) { #stage { bottom: 70vh; } #program { top: 30vh; width: 100%; height: 40vh; } #panel { top: 70vh; width: 100%; height: 60vh; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<section id="program">
+  <h1>机械臂示教编程</h1>
+  <p>五轴机械臂 · MOVJ 空中画圆</p>
+  <a href="./analysis_test.html">轨迹与可达域分析</a><a href="./calibration_test.html">坐标系标定</a><a href="./acceptance_test.html">项目验收</a>
+  <div id="status" role="status">正在加载模型…</div>
+  <h2>1 · 示教位姿</h2>
+  <button id="capture" disabled>记录当前位姿</button>
+  <button id="circle" disabled>载入 12 个画圆位姿</button>
+  <button id="clear" disabled>清空</button>
+  <ol id="poseList"></ol>
+  <small>记录至少两个位姿后可执行。预设画圆自动闭环；程序先从当前位置平滑到第一个位姿。</small>
+  <h2>2 · 连续执行</h2>
+  <button id="play" disabled>执行 MOVJ</button>
+  <button id="stop" disabled>停止</button>
+  <button id="export" disabled>导出本次采样</button>
+  <div id="result">尚无执行结果</div>
+  <p><small>速度取右侧示教器倍率。急停会终止程序；解除急停后还需重新使能。</small></p>
+</section>
+<div id="panel"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RobotController, downloadJSON } from './src/contract.js';
+import { createPendant } from './src/robot/pendant.js';
+import { buildMovjProgram, sampleProgram, checkProgram } from './src/analysis/interp.js';
+import { SampleRecorder, analyzeSamples } from './src/analysis/recorder.js';
+
+const host = document.getElementById('stage');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(host.clientWidth, host.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0e1218);
+scene.fog = new THREE.Fog(0x0e1218, 40, 90);
+
+const camera = new THREE.PerspectiveCamera(45, host.clientWidth / host.clientHeight, 0.1, 500);
+
+scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x1a2028, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(8, 14, 10);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -22;
+key.shadow.camera.right = 22;
+key.shadow.camera.top = 22;
+key.shadow.camera.bottom = -22;
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 80;
+key.shadow.bias = -0.0006;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x6fa8ff, 0.7);
+rim.position.set(-10, 6, -8);
+scene.add(rim);
+
+const grid = new THREE.GridHelper(60, 60, 0x2b3648, 0x18202b);
+grid.position.y = 0;
+scene.add(grid);
+
+// 工作台地面：比背景亮一点，才看得见机械臂投下的阴影
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(160, 160),
+  new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.96, metalness: 0.0 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -0.01;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ── 加载机械臂 ──
+const jointMap = await (await fetch('./assets/joint_map.json')).json();
+const ctl = new RobotController();
+const { robot } = await ctl.loadRobot('./assets/robot_articulated.glb', jointMap);
+robot.traverse((o) => {
+  if (o.isMesh) {
+    o.castShadow = true;
+    o.receiveShadow = true;
+  }
+});
+scene.add(robot);
+
+
+
+// 把模型底座落到地面上，再按包围盒自动取景（换模型也不用改相机参数）
+const rawBox = new THREE.Box3().setFromObject(robot);
+robot.position.y -= rawBox.min.y;
+robot.updateMatrixWorld(true);
+
+const box = new THREE.Box3().setFromObject(robot);
+const size = box.getSize(new THREE.Vector3());
+const center = box.getCenter(new THREE.Vector3());
+const radius = Math.max(size.length() * 0.62, 5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(center);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+camera.position.copy(center).add(new THREE.Vector3(radius, radius * 0.85, radius * 1.05));
+controls.update();
+
+// A 侧面板与 B 侧插值、录制接口联调
+const $ = (id) => document.getElementById(id);
+const DEG = Math.PI / 180;
+let taught = [];
+let circleMode = false;
+let playing = null;
+let lastRun = null;
+let lastFrame = 0;
+let pendant;
+
+function status(message, error = false) {
+  $('status').textContent = message;
+  $('status').classList.toggle('error', error);
+}
+function updateButtons() {
+  $('capture').disabled = !!playing;
+  $('circle').disabled = !!playing;
+  $('clear').disabled = !!playing || !taught.length;
+  $('play').disabled = !!playing || taught.length < 2 || pendant.getState().mode !== 'enabled';
+  $('stop').disabled = !playing;
+  $('export').disabled = !lastRun;
+}
+function updatePoseList() {
+  $('poseList').replaceChildren(...taught.map((pose, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${i + 1}: ${pose.map((q) => (q / DEG).toFixed(1) + '°').join(', ')}`;
+    return li;
+  }));
+  updateButtons();
+}
+function finishRun(reason) {
+  if (!playing) return;
+  const recorder = playing.recorder;
+  playing = null;
+  lastRun = recorder.stop();
+  pendant.sync();
+  const metrics = analyzeSamples(lastRun.samples);
+  $('result').textContent = `${reason} · ${metrics.sampleCount} 帧 · ${metrics.duration.toFixed(2)} s · 路径 ${(metrics.pathLength * 100).toFixed(1)} mm`;
+  status(reason);
+  updateButtons();
+}
+function startRun() {
+  if (playing || pendant.getState().mode !== 'enabled' || taught.length < 2) return;
+  const current = ctl.getJointAnglesRad();
+  const path = [current, ...taught.map((p) => p.slice())];
+  if (circleMode) path.push(taught[0].slice());
+  const program = buildMovjProgram(path, { speedScale: pendant.getState().speedPercent / 100 });
+  const limits = { lower: ctl.joints.map((j) => j.lower), upper: ctl.joints.map((j) => j.upper) };
+  const checked = checkProgram(program, limits);
+  if (!checked.ok) { status(checked.issues.join('；'), true); return; }
+  const recorder = new SampleRecorder();
+  recorder.start({ program: circleMode ? '空中画圆 MOVJ' : '自定义 MOVJ', taughtPoses: taught.length, segments: checked.segmentCount, speedPercent: pendant.getState().speedPercent });
+  playing = { program, recorder, startMs: performance.now() };
+  lastRun = null;
+  recorder.push({ t: 0, jointsRad: current, tcp: ctl.getTCPPose(), segIndex: 0 });
+  status(`执行中：${checked.segmentCount} 段，预计 ${program.totalDuration.toFixed(2)} s；段间跳变 ${checked.maxJumpDeg.toFixed(6)}°`);
+  updateButtons();
+}
+
+pendant = createPendant({
+  container: '#panel',
+  controller: ctl,
+  title: '示教器 · 5 轴',
+  autoTick: false,
+  onStateChange: (state) => {
+    if (playing && state.mode !== 'enabled') finishRun(state.mode === 'estop' ? '急停终止' : '失能终止');
+    updateButtons();
+  }
+});
+window.pendant = pendant;   // 方便在 F12 里直接调：pendant.setPoseDeg([30,0,0,0,0])
+window.robotController = ctl;
+updateButtons();
+
+$('capture').onclick = () => {
+  taught.push(ctl.getJointAnglesRad());
+  circleMode = false;
+  updatePoseList();
+  status(`已记录 ${taught.length} 个示教位姿`);
+};
+$('circle').onclick = async () => {
+  try {
+    const response = await fetch('./assets/program-circle.json');
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    taught = data.posesDeg.map((pose) => pose.map((v) => v * DEG));
+    circleMode = true;
+    updatePoseList();
+    status(`已载入 ${taught.length} 个画圆位姿`);
+  } catch (error) { status(`加载预设失败：${error.message}`, true); }
+};
+$('clear').onclick = () => { taught = []; circleMode = false; updatePoseList(); status('已清空示教位姿'); };
+$('play').onclick = startRun;
+$('stop').onclick = () => finishRun('手动停止');
+$('export').onclick = () => { if (lastRun) downloadJSON('samples.json', lastRun); };
+status('模型已加载 · 5 个关节可点动、示教和连续执行');
+
+// 关节链路自检：正常时 qZero 长度=1，且"反解角"≈"设定角"。
+// 若对不上，说明有代码直接写了 node.quaternion / node.rotation（丢了 qZero），模型会像散架。
+window.checkRig = () => {
+  const rows = ctl.joints.map((j) => {
+    const rel = j.qZero.clone().invert().multiply(j.node.quaternion);
+    const fromQuat = 2 * Math.atan2(rel.y, rel.w) * 180 / Math.PI;
+    const angleDeg = (Number(j.angle) || 0) * 180 / Math.PI;
+    return {
+      关节: j.name,
+      qZero长度: +j.qZero.length().toFixed(6),
+      设定角: +angleDeg.toFixed(3),
+      反解角: +fromQuat.toFixed(3),
+      正常: Math.abs(fromQuat - angleDeg) < 0.01
+    };
+  });
+  console.table(rows);
+  return rows;
+};
+
+window.addEventListener('resize', () => {
+  camera.aspect = host.clientWidth / Math.max(1, host.clientHeight);
+  camera.updateProjectionMatrix();
+  renderer.setSize(host.clientWidth, host.clientHeight);
+});
+
+renderer.setAnimationLoop((now) => {
+  const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.1) : 0;
+  lastFrame = now;
+  if (playing) {
+    const elapsed = (now - playing.startMs) / 1000;
+    const sampled = sampleProgram(playing.program, elapsed);
+    ctl.setAllJoints(sampled.q);
+    playing.recorder.push({ t: Math.min(elapsed, playing.program.totalDuration), jointsRad: sampled.q, tcp: ctl.getTCPPose(), segIndex: sampled.segIndex });
+    if (sampled.done) finishRun('执行完成');
+  } else pendant.update(dt);
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

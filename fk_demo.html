@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>正运动学动画 · 5 关节驱动全臂（第 30 页）</title>
+<link rel="icon" href="data:,">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0e1218; }
   #stage { position: fixed; inset: 0; }
@@ -45,8 +46,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
   }
 }
 </script>
@@ -253,7 +254,7 @@ function step(now) {
   if (playing) {
     phase += dt * speed;
     const q = samplePose(phase);
-    ctl.setAllJoints(q);              // 内部按 qZero ⊗ Rz(θ) 写节点，限位已钳制
+    ctl.setAllJoints(q);              // 内部按 qZero ⊗ Ry(θ) 写节点，限位已钳制
     robot.updateMatrixWorld(true);
     tcpPose = ctl.getTCPPose();
     tipDot.position.set(tcpPose.p.x, tcpPose.p.y, tcpPose.p.z);

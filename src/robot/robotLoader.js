@@ -1,7 +1,7 @@
 // robotLoader.js
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { normalizeSpec } from '../contract.js';
+import { normalizeSpec, LOCAL_AXIS } from '../contract.js';
 
 /**
  * 工具：收集模型内部所有节点名称，用于报错调试
@@ -46,8 +46,6 @@ export async function robotLoader(glbUrl, jointMap) {
   const joints = [];
   const missingNode = [];
 
-  const LOCAL_AXIS = new THREE.Vector3(0,0,1);
-
   for (const js of specs) {
     const nodeName = js.node || js.name;
     const node = robot.getObjectByName(nodeName, true);
@@ -58,6 +56,12 @@ export async function robotLoader(glbUrl, jointMap) {
     // 角度限位 deg -> rad
     const lower = THREE.MathUtils.degToRad(Number(js.limit?.lower ?? -180));
     const upper = THREE.MathUtils.degToRad(Number(js.limit?.upper ?? 180));
+    if (!Number.isFinite(lower) || !Number.isFinite(upper) || !(lower < upper)) {
+      throw new Error(
+        `[robotLoader] 关节 ${js.name} 的限位非法：` +
+        `lower=${js.limit?.lower} upper=${js.limit?.upper}`
+      );
+    }
 
     joints.push({
       name: js.name,

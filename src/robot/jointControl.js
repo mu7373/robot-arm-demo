@@ -6,10 +6,10 @@
  *   { name, node, axis, lower, upper, angle, qZero, spec }
  * 同时兼容旧写法 { bone, min, max }，免得换成旧对象就直接崩。
  *
- * 位姿公式与 contract.js 一致：q = qZero ⊗ Rz(θ)，不是直接覆盖 rotation。
+ * 位姿公式与 contract.js 一致：q = qZero ⊗ Ry(θ)，不是直接覆盖 rotation。
  */
 
-const LOCAL_Z = [0, 0, 1];
+const LOCAL_Y = [0, 1, 0];
 
 function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
@@ -48,11 +48,14 @@ export function setJointAngle(THREE, joint, theta) {
 
   const { lower, upper } = jointLimits(joint);
   const raw = Number(theta);
-  const safeTheta = clamp(Number.isFinite(raw) ? raw : 0, lower, upper);
+  if (typeof theta !== 'number' || !Number.isFinite(theta)) {
+    throw new TypeError('[jointControl] 关节角必须是有限弧度数');
+  }
+  const safeTheta = clamp(raw, lower, upper);
 
   const axis = joint.axis instanceof THREE.Vector3
     ? joint.axis
-    : new THREE.Vector3(LOCAL_Z[0], LOCAL_Z[1], LOCAL_Z[2]);
+    : new THREE.Vector3(LOCAL_Y[0], LOCAL_Y[1], LOCAL_Y[2]);
 
   const r = new THREE.Quaternion().setFromAxisAngle(axis, safeTheta);
   node.quaternion.copy(joint.qZero).multiply(r);

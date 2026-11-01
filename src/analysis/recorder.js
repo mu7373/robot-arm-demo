@@ -18,9 +18,13 @@ const nowMs = () =>
 /** 把 {x,y,z} 或 [x,y,z] 统一成数组 */
 function toXYZ(p) {
   if (!p) return null;
-  if (Array.isArray(p)) return [Number(p[0]), Number(p[1]), Number(p[2])];
-  if (typeof p === 'object') return [Number(p.x), Number(p.y), Number(p.z)];
-  return null;
+  let xyz = null;
+  if (Array.isArray(p) && p.length === 3) {
+    xyz = [Number(p[0]), Number(p[1]), Number(p[2])];
+  } else if (typeof p === 'object') {
+    xyz = [Number(p.x), Number(p.y), Number(p.z)];
+  }
+  return xyz?.every(Number.isFinite) ? xyz : null;
 }
 
 export class SampleRecorder {
@@ -32,6 +36,9 @@ export class SampleRecorder {
   constructor(opts = {}) {
     this.maxSamples = opts.maxSamples ?? 20000;
     this.autoTimestamp = opts.autoTimestamp ?? true;
+    if (!Number.isInteger(this.maxSamples) || this.maxSamples <= 0) {
+      throw new TypeError('[recorder] maxSamples 必须是正整数');
+    }
     this.meta = {};
     this._reset();
   }
@@ -66,15 +73,31 @@ export class SampleRecorder {
       this._recording = false;
       return null;
     }
-    const t = (typeof frame?.t === 'number')
+    if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
+      throw new TypeError('[recorder] frame 必须是对象');
+    }
+    if (!Array.isArray(frame.jointsRad) || frame.jointsRad.length !== 5 ||
+        !frame.jointsRad.every((v) => typeof v === 'number' && Number.isFinite(v))) {
+      throw new TypeError('[recorder] jointsRad 必须包含 5 个有限弧度数');
+    }
+
+    const t = (typeof frame.t === 'number')
       ? frame.t
       : (this.autoTimestamp ? (nowMs() - this._t0) / 1000 : 0);
+    if (!Number.isFinite(t) || t < 0) {
+      throw new TypeError('[recorder] t 必须是有限非负秒数');
+    }
+    const prev = this.samples[this.samples.length - 1];
+    if (prev && t < prev.t) {
+      throw new RangeError('[recorder] t 不能小于上一帧时间');
+    }
 
-    const p = toXYZ(frame?.tcp?.p ?? frame?.tcp);
+    const p = toXYZ(frame.tcp?.p ?? frame.tcp);
+    if (!p) throw new TypeError('[recorder] tcp 必须包含有限的 x/y/z 坐标');
     const rec = {
       frame: this._frame++,
       t,
-      jointsRad: (frame?.jointsRad ?? []).map(Number),
+      jointsRad: frame.jointsRad.slice(),
       tcp: p
     };
     const { jointsRad, tcp, t: _t, ...rest } = frame ?? {};
@@ -127,7 +150,8 @@ export function estimateFps(samples) {
  * }}
  */
 export function analyzeSamples(samples, opts = {}) {
-  const pts = (samples ?? []).filter((s) => Array.isArray(s.tcp));
+  const pts = (samples ?? []).filter((s) =>
+    typeof s?.t === 'number' && Number.isFinite(s.t) && toXYZ(s.tcp));
   const n = pts.length;
   const t = new Array(n);
   const speed = new Array(n).fill(0);

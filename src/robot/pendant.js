@@ -12,7 +12,7 @@
  *
  * ── 为什么读数可信
  *   面板上所有角度都是【每一帧从场景真读】出来的，不是把滑块值抄一遍：
- *   关节角用 q = qZero ⊗ Rz(θ) 反解（θ = 2·atan2(rel.z, rel.w)），
+ *   关节角用 q = qZero ⊗ Ry(θ) 反解（θ = 2·atan2(rel.y, rel.w)），
  *   TCP 用 controller.getTCPPose()（内部先 robot.updateMatrixWorld(true) 再取世界矩阵）。
  *   所以拖滑块时只有“目标”在变，而“当前”始终等于模型真实姿态。
  *
@@ -67,41 +67,18 @@ function limitsOf(joint) {
 }
 
 /**
- * 从节点当前四元数反解关节角（弧度）：q = qZero ⊗ Rz(θ) → θ
+ * 从节点当前四元数反解关节角（弧度）：q = qZero ⊗ Ry(θ) → θ
  * 节点或 qZero 缺失时退回 joint.angle，保证面板不会因为对象不规范就空白。
  */
-/**
- * 从节点当前四元数反解关节角。
- * q = qZero ⊗ R_axis(θ)
- */
 function readJointAngle(joint) {
-    const node = nodeOf(joint);
-    const q0 = joint.qZero;
-
-    if (!node || !node.quaternion || !q0) {
-        return Number(joint.angle) || 0;
-    }
-
-    // 去除初始姿态
-    const rel = qMul(qConj(q0), node.quaternion);
-
-    // 使用关节实际局部旋转轴
-    const axis = joint.axis || { x: 0, y: 1, z: 0 };
-
-    const len = Math.hypot(axis.x, axis.y, axis.z);
-
-    if (len < 1e-8) {
-        return Number(joint.angle) || 0;
-    }
-
-    const x = axis.x / len;
-    const y = axis.y / len;
-    const z = axis.z / len;
-
-    // 四元数虚部在旋转轴上的投影
-    const sinHalf = rel.x * x + rel.y * y + rel.z * z;
-
-    return 2 * Math.atan2(sinHalf, rel.w);
+  const node = nodeOf(joint);
+  const q0 = joint.qZero;
+  if (!node || !node.quaternion || !q0) {
+    return Number(joint.angle) || 0;
+  }
+  const rel = qMul(qConj(q0), node.quaternion);
+  // atan2(z, w) 与长度无关，不必再归一化；值域 (-π, π]
+  return 2 * Math.atan2(rel.y, rel.w);
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -385,7 +362,7 @@ export function createPendant(options = {}) {
   root.appendChild(tcp);
 
   root.appendChild(el('div', 'pd-foot',
-    '读数取自场景真实姿态：关节 q = qZero ⊗ Rz(θ) 反解，TCP 取世界矩阵。'));
+    '读数取自场景真实姿态：关节 q = qZero ⊗ Ry(θ) 反解，TCP 取世界矩阵。'));
 
   host.appendChild(root);
 
@@ -400,20 +377,12 @@ export function createPendant(options = {}) {
       return a;
     }
 
-    // 兜底：只拿到 robotLoader 的 joints 时，自己写 qZero ⊗ Rz(θ)
+    // 兜底：只拿到 robotLoader 的 joints 时，自己写 qZero ⊗ Ry(θ)
     const node = nodeOf(wJoint);
     const q0 = wJoint.qZero;
     if (!node || !node.quaternion || !q0) return a;
     const half = a / 2;
-    const axis = wJoint.axis || { x: 0, y: 1, z: 0 };
-    const len = Math.hypot(axis.x, axis.y, axis.z);
-
-    const q = qMul(q0, {
-    x: axis.x / len * Math.sin(half),
-    y: axis.y / len * Math.sin(half),
-    z: axis.z / len * Math.sin(half),
-    w: Math.cos(half)
-    });
+    const q = qMul(q0, { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
     if (typeof node.quaternion.set === 'function') node.quaternion.set(q.x, q.y, q.z, q.w);
     else Object.assign(node.quaternion, q);
     if (typeof node.updateMatrixWorld === 'function') node.updateMatrixWorld(true);

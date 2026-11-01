@@ -1,0 +1,52 @@
+{
+  "title": "页面加载与控制台冒烟测试",
+  "generatedAt": "2026-11-01T12:57:51+0800",
+  "pages": [
+    {
+      "name": "主示教器",
+      "url": "http://127.0.0.1:8123/index.html",
+      "status": "PASS",
+      "state": {
+        "status": "模型已加载 · 5 个关节可点动、示教和连续执行",
+        "joints": 5,
+        "canvas": 1,
+        "panel": true
+      },
+      "consoleErrors": [],
+      "elapsedMs": 2840.4,
+      "screenshot": "A01_pendant.png"
+    },
+    {
+      "name": "分析工作台",
+      "url": "http://127.0.0.1:8123/analysis_test.html",
+      "status": "PASS",
+      "state": {
+        "joints": "J1 J2 J3 J4 J5",
+        "tcp": "-160.1, 1249.1, -512.7",
+        "axis": "全部局部 +Y",
+        "canvas": 4
+      },
+      "consoleErrors": [],
+      "elapsedMs": 1578.3,
+      "screenshot": "C01_analysis_workbench.png"
+    },
+    {
+      "name": "标定工作台",
+      "url": "http://127.0.0.1:8123/calibration_test.html",
+      "status": "PASS",
+      "state": {
+        "joints": 5,
+        "rigOk": true,
+        "pendant": true,
+        "calibration": true,
+        "canvas": 1
+      },
+      "consoleErrors": [],
+      "elapsedMs": 1622.4,
+      "screenshot": "A02_calibration.png"
+    }
+  ],
+  "pass": 3,
+  "fail": 0,
+  "ok": true
+}
