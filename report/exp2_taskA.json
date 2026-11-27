@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-27T10:18:15.490Z",
+  "generatedAt": "2026-11-27T10:36:31.385Z",
   "model": {
     "source": "robot_articulated_tip.glb（实验二课程素材）",
     "jointOrder": [
@@ -224,12 +224,21 @@
     ]
   },
   "degenerate": {
-    "ok": true,
-    "spreadDeg": 0.3617529062922606,
-    "offsetErrMM": 0.2784996887247852,
-    "solvedLengthMM": 285.4313010556043,
-    "rmsMM": 0.0000031666119688277376,
-    "maxErrorMM": 0.000003258950312822656
+    "sigmaMM": 0.05,
+    "spread": {
+      "minAngleDeg": 18.214064014992534,
+      "trials": 30,
+      "failed": 0,
+      "maxMM": 0.15141483582723664,
+      "meanMM": 0.06620740723301705
+    },
+    "degenerate": {
+      "minAngleDeg": 0.3617529062922606,
+      "trials": 30,
+      "failed": 0,
+      "maxMM": 916.9026485423897,
+      "meanMM": 312.77436376377085
+    }
   },
   "user": {
     "method": "三点法（原点 → X 方向 → XY 平面内 Y 侧）",
