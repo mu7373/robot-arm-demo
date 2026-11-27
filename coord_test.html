@@ -1,0 +1,958 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>实验二 · 坐标系校正与四坐标点动工作台</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden;
+    background: #0d1117; color: #dfe6ee;
+    font: 13px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+  #view { position: absolute; inset: 0; }
+  #view canvas { display: block; }
+  #hud { position: absolute; left: 14px; top: 12px; pointer-events: none;
+    font-size: 12px; color: #93a4b8; line-height: 1.7; }
+  #hud b { color: #e6edf3; font-weight: 600; }
+  #hint { position: absolute; left: 14px; bottom: 12px; color: #64748b; font-size: 11.5px; }
+
+  aside { position: absolute; right: 0; top: 0; width: 404px; height: 100%;
+    overflow-y: auto; background: #11161d; border-left: 1px solid #1e2733; padding: 12px 14px 60px; }
+  aside::-webkit-scrollbar { width: 9px; }
+  aside::-webkit-scrollbar-thumb { background: #2a3543; border-radius: 5px; }
+
+  h1 { font-size: 15px; margin: 2px 0 2px; font-weight: 600; }
+  .sub { color: #7d8b9c; font-size: 11.5px; margin-bottom: 10px; line-height: 1.55; }
+  h2 { font-size: 12.5px; margin: 16px 0 7px; color: #9fb4cc; font-weight: 600;
+    border-left: 3px solid #2f6fb0; padding-left: 7px; }
+  h3 { font-size: 12px; margin: 10px 0 5px; color: #b9c7d8; font-weight: 600; }
+
+  button { font: inherit; font-size: 12px; color: #dfe6ee; background: #1b2431;
+    border: 1px solid #2b3a4d; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { background: #223047; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: #1d4f8c; border-color: #2c6bb0; }
+  button.primary:hover { background: #23609f; }
+  button.warn { background: #6b2b2b; border-color: #8c3a3a; }
+  button.on { background: #1d4f8c; border-color: #3a7dc8; box-shadow: inset 0 0 0 1px #3a7dc8; }
+
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .jogpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+
+  input[type=number] { font: inherit; font-size: 12px; width: 64px; background: #0e141b;
+    color: #dfe6ee; border: 1px solid #2b3a4d; border-radius: 5px; padding: 4px 6px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  th, td { border-bottom: 1px solid #1e2733; padding: 3px 4px; text-align: right; }
+  th { color: #8fa3ba; font-weight: 500; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  td.num { font-variant-numeric: tabular-nums; }
+  .ok { color: #63d68a; }
+  .bad { color: #ff7b72; }
+  .dim { color: #6b7a8c; }
+
+  .kv { display: grid; grid-template-columns: 108px 1fr; gap: 1px 8px; font-size: 12px; }
+  .kv div:nth-child(odd) { color: #8fa3ba; }
+  .kv div:nth-child(even) { color: #e6edf3; font-variant-numeric: tabular-nums; }
+
+  .card { background: #0e141b; border: 1px solid #1e2733; border-radius: 7px; padding: 8px 10px; margin-top: 6px; }
+  #log { background: #0a0f15; border: 1px solid #1b2431; border-radius: 6px;
+    padding: 7px 9px; height: 118px; overflow-y: auto; font: 11.5px/1.55 Consolas, monospace;
+    color: #9fb4cc; white-space: pre-wrap; }
+  .tag { display: inline-block; font-size: 10.5px; padding: 0 5px; border-radius: 4px;
+    background: #1b2a3d; color: #8fc0f0; margin-left: 4px; }
+</style>
+</head>
+<body>
+
+<div id="view"></div>
+<div id="hud">
+  <div><b>坐标系校正工作台</b><span class="tag">任务 A · 成员 2</span></div>
+  <div id="hudLine1">尚未加载模型</div>
+  <div id="hudLine2"></div>
+</div>
+<div id="hint">拖拽旋转 · 滚轮缩放 · 右键平移</div>
+
+<aside>
+  <h1>坐标系校正与四坐标点动</h1>
+  <div class="sub">
+    工具坐标系四点法 · 用户坐标系三点法 · 关节 / 基座 / 工具 / 用户 四种坐标点动验证。<br>
+    必须用 <code>node server.mjs</code> 起服务后访问，别用 file:// 打开。
+  </div>
+
+  <h2>0 · 加载</h2>
+  <div class="row">
+    <button id="btnLoad" class="primary" style="flex:1">加载六轴模型 + 标定参数</button>
+  </div>
+  <div class="card" id="loadInfo" style="display:none">
+    <div class="kv" id="loadKv"></div>
+  </div>
+
+  <h2>1 · 坐标形式</h2>
+  <div class="grid4" id="modeBtns"></div>
+  <div class="row" style="margin-top:7px">
+    <span class="dim">步长</span>
+    <input type="number" id="stepJoint" value="1" step="0.5" min="0.1" /> <span class="dim">°</span>
+    <span class="dim" style="margin-left:8px">直线</span>
+    <input type="number" id="stepLinear" value="10" step="1" min="0.5" /> <span class="dim">mm</span>
+  </div>
+  <div class="dim" style="margin-top:6px;font-size:11.5px" id="modeHint">选一种坐标形式，然后点动。</div>
+
+  <h2>2 · 点动</h2>
+  <div id="jogArea"></div>
+  <div class="row" style="margin-top:7px">
+    <button id="btnHome">回零位</button>
+    <button id="btnClearJog">清空验证表</button>
+  </div>
+
+  <h2>3 · 工具坐标系（四点法）</h2>
+  <h3>① 示教记录</h3>
+  <div class="row">
+    <button id="btnToolRec" style="flex:1">记录当前位姿为标定点</button>
+    <button id="btnToolClear">清除</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnToolAuto" class="primary" style="flex:1">仿真对针：自动摆姿态并记录（点 4 次）</button>
+  </div>
+  <div class="dim" style="margin-top:5px;font-size:11.5px" id="toolCount">已记录 0 点（至少 4 点，姿态要散开）</div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnToolSolve" class="primary" style="flex:1" disabled>② 计算工具坐标系</button>
+  </div>
+  <div class="card" id="toolResult" style="display:none">
+    <div class="kv" id="toolKv"></div>
+  </div>
+
+  <h2>4 · 用户坐标系（三点法）</h2>
+  <h3>① 示教三个点</h3>
+  <div class="grid2">
+    <button id="btnUserP0">记录原点 O</button>
+    <button id="btnUserP1">记录 X 向一点</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnUserP2" style="flex:1">记录 XY 平面内 Y 正侧一点</button>
+    <button id="btnUserClear">清除</button>
+  </div>
+  <div class="dim" style="margin-top:5px;font-size:11.5px" id="userCount">已记录 0 / 3 点</div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnUserAuto" style="flex:1">仿真示教三点（18° 斜面工件）</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnUserSolve" class="primary" style="flex:1" disabled>② 计算用户坐标系</button>
+  </div>
+  <div class="card" id="userResult" style="display:none">
+    <div class="kv" id="userKv"></div>
+  </div>
+
+  <h2>5 · 点动验证记录</h2>
+  <div class="dim" style="font-size:11.5px;margin-bottom:2px">
+    「方向偏差」= 实际末端位移方向与指令方向（所选坐标系）的夹角。0° 表示点动确实沿着所选坐标系的轴走。
+  </div>
+  <div id="jogTable"></div>
+
+  <h2>6 · 保存 / 恢复</h2>
+  <div class="grid2">
+    <button id="btnSave">保存到浏览器</button>
+    <button id="btnLoadSaved">读取上次保存</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="btnExport" style="flex:1">导出校正记录 JSON</button>
+  </div>
+  <div class="dim" style="margin-top:5px;font-size:11.5px" id="saveInfo"></div>
+
+  <h2>日志</h2>
+  <div id="log"></div>
+</aside>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+import { createModel, degToRad, radToDeg, forwardKinematics } from './src/analysis/fk.js';
+import {
+  solveToolFromPoses, makeUserFrame, verifyUserFrame, roundTripError, pointToUser
+} from './src/robot/calibration.js';
+import {
+  COORD_MODES, MODE_LABELS, jogStep, tipPoint, flangePoseNested,
+  toolAxes, userAxes, frameToMatrix, solveTipIK
+} from './src/robot/jogFrames.js';
+
+const MODEL_URL = './assets/robot-model-tip.json';
+const GLB_URL = './assets/robot_articulated_tip.glb';
+const UNIT_MM = 100;          // 1 模型单位 = 100 mm
+const D2R = degToRad(1);
+const STORE_KEY = 'robotArm.coordWorkbench.v1';
+
+const $ = (id) => document.getElementById(id);
+const fmt = (v, n = 3) => (Number.isFinite(v) ? v.toFixed(n) : String(v));
+
+/* ---------------- 日志 ---------------- */
+const logEl = $('log');
+function log(msg) {
+  const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  logEl.textContent += `[${t}] ${msg}\n`;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+/* ---------------- 状态 ---------------- */
+const S = {
+  model: null,
+  robot: null,
+  joints: [],           // [{ name, node, axis, limitRad, qZero }]
+  q: [],                // 当前关节角（rad）
+  hasTool: false,
+  toolOffset: [0, 0, 0],   // 法兰系下的刀尖偏距（模型单位）
+  userFrame: null,         // {origin,x,y,z}
+  mode: 'joint',
+  toolPoses: [],           // [{ p, R(nested) }]
+  userPoints: [],          // [p,p,p]
+  jogRows: [],
+  savedCalib: null,
+  needle: null,            // 仿真里的标定针尖（基坐标，模型单位）
+  truthOffset: null,       // 模型自带的刀尖偏距（仿真真值，只用于"自动对针"）
+  teachQueue: []           // 自动示教时依次使用的分散姿态
+};
+
+/* ---------------- three.js 场景 ---------------- */
+const viewEl = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(viewEl.clientWidth, viewEl.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+viewEl.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1117);
+scene.fog = new THREE.Fog(0x0d1117, 40, 90);
+
+const camera = new THREE.PerspectiveCamera(42, viewEl.clientWidth / viewEl.clientHeight, 0.1, 300);
+camera.position.set(24, 20, 26);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.target.set(-1.5, 11, -5);
+
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x22262c, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 2.0);
+key.position.set(16, 26, 18);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 90;
+key.shadow.camera.left = -20;
+key.shadow.camera.right = 20;
+key.shadow.camera.top = 24;
+key.shadow.camera.bottom = -12;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x88b8ff, 1.0);
+rim.position.set(-18, 12, -16);
+scene.add(rim);
+
+const GROUND_Y = 1.095;
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({ color: 0x171d25, roughness: 0.95, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = GROUND_Y;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(60, 60, 0x243040, 0x1a222c);
+grid.position.y = GROUND_Y + 0.002;
+scene.add(grid);
+
+/* 刀具轨迹点 / 标定点标记 */
+const markerGroup = new THREE.Group();
+scene.add(markerGroup);
+
+const tipBall = new THREE.Mesh(
+  new THREE.SphereGeometry(0.16, 18, 14),
+  new THREE.MeshStandardMaterial({ color: 0xff9f43, emissive: 0x7a3f00, emissiveIntensity: 0.7 })
+);
+tipBall.visible = false;
+scene.add(tipBall);
+
+/* 三套坐标轴（在刀尖处画） */
+const triadGroup = new THREE.Group();
+scene.add(triadGroup);
+function makeTriad(len, colors) {
+  const g = new THREE.Group();
+  const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+  for (let i = 0; i < 3; i++) {
+    const arrow = new THREE.ArrowHelper(dirs[i], new THREE.Vector3(), len, colors[i], len * 0.24, len * 0.13);
+    g.add(arrow);
+  }
+  return g;
+}
+const COL_BASE = [0xef5350, 0x66bb6a, 0x42a5f5];
+const COL_TOOL = [0xffca28, 0xab47bc, 0x26c6da];
+const COL_USER = [0xff8a65, 0x9ccc65, 0x4dd0e1];
+const triadBase = makeTriad(2.6, COL_BASE);
+const triadActive = makeTriad(2.0, COL_TOOL);
+triadGroup.add(triadBase, triadActive);
+
+/* ---------------- 关节驱动 ---------------- */
+function applyJoint(i, rad) {
+  const j = S.joints[i];
+  if (!j) return;
+  const a = Math.max(j.limitRad[0], Math.min(j.limitRad[1], rad));
+  j.node.quaternion.copy(j.qZero).multiply(
+    S._dq.setFromAxisAngle(new THREE.Vector3(j.axis[0], j.axis[1], j.axis[2]), a)
+  );
+  S.q[i] = a;
+}
+S._dq = new THREE.Quaternion();
+
+function applyAll() {
+  for (let i = 0; i < S.joints.length; i++) applyJoint(i, S.q[i]);
+  S.robot.updateMatrixWorld(true);
+}
+
+function jointDeg() {
+  return S.q.map((v) => radToDeg(v));
+}
+
+/* ---------------- 末端位姿读数 ---------------- */
+function tipNow() {
+  if (!S.model) return null;
+  return tipPoint(S.model, S.q, S.toolOffset);
+}
+
+function activeFrameAxes() {
+  if (S.mode === 'tool') return toolAxes(S.model, S.q);
+  if (S.mode === 'user' && S.userFrame) {
+    const a = userAxes(S.userFrame);
+    if (a) return a;
+  }
+  return { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+}
+
+function paintTriads() {
+  const tip = tipNow();
+  if (!tip) { triadGroup.visible = false; return; }
+  triadGroup.visible = true;
+  const base = new THREE.Vector3(tip[0], tip[1], tip[2]);
+  triadBase.position.copy(base);
+  triadActive.position.copy(base);
+  const axes = activeFrameAxes();
+  const m = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(...axes.x).normalize(),
+    new THREE.Vector3(...axes.y).normalize(),
+    new THREE.Vector3(...axes.z).normalize()
+  );
+  triadActive.quaternion.setFromRotationMatrix(m);
+  // 换颜色：工具系黄紫青、用户系橙绿青
+  const cols = S.mode === 'user' ? COL_USER : COL_TOOL;
+  triadActive.children.forEach((a, i) => a.setColor(new THREE.Color(cols[i])));
+}
+
+/* ---------------- 加载模型 ---------------- */
+async function loadAll() {
+  log('开始加载模型与标定参数…');
+  const [modelJson] = await Promise.all([
+    fetch(MODEL_URL, { cache: 'no-store' }).then((r) => r.json())
+  ]);
+
+  const gltf = await new GLTFLoader().loadAsync(GLB_URL);
+  const robot = gltf.scene;
+  robot.traverse((o) => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+  scene.add(robot);
+
+  // 关键：GLB 里 J1 和 J0 是兄弟，J0 只带外壳。把 J1 挂到 J0 下面，
+  // attach 会自动补偿局部变换，保证零位世界位姿不变。
+  const J0 = robot.getObjectByName('J0');
+  const J1 = robot.getObjectByName('J1');
+  if (!J0 || !J1) throw new Error('场景里找不到 J0 / J1 节点');
+  if (J1.parent !== J0) {
+    J0.attach(J1);
+    log('已把 J1 挂到 J0 下（attach，补偿局部变换）');
+  }
+
+  const joints = modelJson.joints.map((j) => {
+    const node = robot.getObjectByName(j.node);
+    if (!node) throw new Error(`找不到关节节点 ${j.node}`);
+    return {
+      name: j.name,
+      node,
+      axis: j.axis,
+      limitRad: [degToRad(j.limitDeg[0]), degToRad(j.limitDeg[1])],
+      qZero: node.quaternion.clone()
+    };
+  });
+
+  S.model = createModel(modelJson);
+  S.model.flangeNode = modelJson.flangeNode;
+  S.model.toolNode = modelJson.toolNode;
+  S.robot = robot;
+  S.joints = joints;
+  S.q = new Array(joints.length).fill(0);
+  // 模型文件里给的偏距只作为"待标定前的初始值"，默认按未标定处理
+  S.toolOffset = modelJson.toolOffsetFlange ? [...modelJson.toolOffsetFlange] : [0, 0, 0];
+  S.hasTool = false;
+
+  applyAll();
+
+  const zero = forwardKinematics(S.model, S.q).tcp;
+  $('loadInfo').style.display = '';
+  $('loadKv').innerHTML = `
+    <div>关节数</div><div>${joints.length} 个（${joints.map((j) => j.name).join(' ')}）</div>
+    <div>零位 TCP</div><div>${zero.p.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm</div>
+    <div>未标定偏距</div><div>0, 0, 0（提示：未标定时刀尖按法兰原点算）</div>
+    <div>模型真值偏距</div><div class="dim">${S.toolOffset.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm（仅作对照，校正流程不会读它）</div>`;
+  // 校正流程从 0 开始，才看得出四点法的效果
+  S.truthOffset = [...S.toolOffset];
+  S.toolOffset = [0, 0, 0];
+
+  // 仿真里的"标定针"：模型真值下、把刀尖停在 qRef 处的那一点。
+  // 页面在校正流程里假装不知道真值，只把它当作台面上固定的一根针。
+  const qRef = [0, D2R * -10, D2R * 20, 0, D2R * 20, 0];
+  S.needle = tipPoint(S.model, qRef, S.truthOffset);
+  buildNeedleMarker(S.needle);
+  buildTeachQueue();
+  $('btnToolAuto').disabled = false;
+
+  $('btnToolSolve').disabled = false;
+  $('btnUserSolve').disabled = false;
+  $('hudLine1').textContent = `已加载 ${joints.length} 关节 · 1 单位 = ${UNIT_MM} mm`;
+  log(`模型加载完成：${joints.length} 个关节，零位 TCP = ${zero.p.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm`);
+  log('提示：校正前刀尖按法兰原点算（偏距 0），四点法解出的偏距会显示在第 3 区。');
+  paint();
+}
+
+/* ---------------- 点动 ---------------- */
+function doJog(axis, sign) {
+  if (!S.model) return;
+  const step = S.mode === 'joint'
+    ? degToRad(parseFloat($('stepJoint').value) || 1)
+    : (parseFloat($('stepLinear').value) || 10) / UNIT_MM;
+  const r = jogStep({
+    model: S.model,
+    q: S.q,
+    toolOffset: S.toolOffset,
+    mode: S.mode,
+    axis,
+    step: sign * step,
+    userFrame: S.userFrame
+  });
+
+  if (!r.ok) {
+    log(`点动失败：${r.error || r.note || '未知原因'}`);
+    return;
+  }
+
+  S.q = r.q.slice();
+  applyAll();
+  paint();
+  const moved = Math.hypot(
+    r.achieved[0] - r.from[0], r.achieved[1] - r.from[1], r.achieved[2] - r.from[2]
+  ) * UNIT_MM;
+
+  const row = {
+    mode: S.mode,
+    axis,
+    sign: sign > 0 ? '+' : '−',
+    step: S.mode === 'joint' ? `${fmt(radToDeg(Math.abs(step)), 2)}°` : `${fmt(Math.abs(step) * UNIT_MM, 1)} mm`,
+    movedMM: moved,
+    angleError: r.angleErrorDeg,
+    note: r.note || ''
+  };
+  S.jogRows.unshift(row);
+  if (S.jogRows.length > 24) S.jogRows.pop();
+  renderJogTable();
+
+  if (r.angleErrorDeg !== null && r.angleErrorDeg > 1.0) {
+    log(`注意：${MODE_LABELS[S.mode]} 点动 ${axis} 实际方向偏了 ${fmt(r.angleErrorDeg, 2)}°（可能已到关节限位或接近奇异）`);
+  }
+}
+
+function renderJogTable() {
+  const rows = S.jogRows;
+  if (!rows.length) {
+    $('jogTable').innerHTML = '<div class="dim" style="font-size:11.5px;margin-top:4px">还没有点动记录。</div>';
+    return;
+  }
+  const head = '<tr><th>坐标</th><th>轴</th><th>步长</th><th>实际位移</th><th>方向偏差</th></tr>';
+  const body = rows.map((r) => {
+    const ang = r.angleError === null || r.angleError === undefined
+      ? '<span class="dim">—</span>'
+      : `<span class="${r.angleError < 1 ? 'ok' : 'bad'}">${fmt(r.angleError, 2)}°</span>`;
+    return `<tr><td>${MODE_LABELS[r.mode]}</td><td>${r.axis}${r.sign}</td>` +
+      `<td class="num">${r.step}</td><td class="num">${fmt(r.movedMM, 2)} mm</td><td>${ang}</td></tr>`;
+  }).join('');
+  $('jogTable').innerHTML = `<table>${head}${body}</table>`;
+}
+
+/* ---------------- 坐标形式 ---------------- */
+function renderModeButtons() {
+  $('modeBtns').innerHTML = COORD_MODES.map((m) =>
+    `<button data-mode="${m}" class="${S.mode === m ? 'on' : ''}">${MODE_LABELS[m]}</button>`
+  ).join('');
+  $('modeBtns').querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      S.mode = b.dataset.mode;
+      renderModeButtons();
+      renderJogArea();
+      paint();
+    };
+  });
+}
+
+const AXIS_NAMES = ['X', 'Y', 'Z'];
+
+function renderJogArea() {
+  if (!S.model) { $('jogArea').innerHTML = '<div class="dim">先加载模型。</div>'; return; }
+
+  if (S.mode === 'joint') {
+    const btns = S.joints.map((j, i) =>
+      `<div class="row" style="margin-bottom:5px">
+         <span class="dim" style="width:30px">${j.name}</span>
+         <button data-joint="${i}" data-sign="-1" style="flex:1">−</button>
+         <button data-joint="${i}" data-sign="1" style="flex:1">+</button>
+         <span class="dim" style="width:74px;text-align:right" id="jv${i}">0.00°</span>
+       </div>`).join('');
+    $('jogArea').innerHTML = btns;
+    $('jogArea').querySelectorAll('button[data-joint]').forEach((b) => {
+      b.onclick = () => {
+        const i = +b.dataset.joint;
+        const sign = +b.dataset.sign;
+        const step = degToRad(parseFloat($('stepJoint').value) || 1);
+        const before = S.q.slice();
+        applyJoint(i, S.q[i] + sign * step);
+        S.robot.updateMatrixWorld(true);
+        paint();
+        const moved = (() => {
+          const a = tipPoint(S.model, before, S.toolOffset);
+          const b2 = tipPoint(S.model, S.q, S.toolOffset);
+          return Math.hypot(a[0] - b2[0], a[1] - b2[1], a[2] - b2[2]) * UNIT_MM;
+        })();
+        S.jogRows.unshift({
+          mode: 'joint', axis: S.joints[i].name, sign: sign > 0 ? '+' : '−',
+          step: `${fmt(radToDeg(step), 2)}°`, movedMM: moved, angleError: null, note: ''
+        });
+        if (S.jogRows.length > 24) S.jogRows.pop();
+        renderJogTable();
+      };
+    });
+    $('modeHint').textContent = '关节模式：逐个关节转，末端走的是弧线 —— 与直角模式对比着看最直观。';
+  } else {
+    const pad = ['', 'Y+', '', 'X−', '', 'X+', '', 'Y−', ''];
+    const cell = (label) => {
+      if (!label) return '<div></div>';
+      const axis = label[0];
+      const sign = label[1] === '+' ? 1 : -1;
+      return `<button data-axis="${axis}" data-sign="${sign}">${label}</button>`;
+    };
+    const zrow = `<div class="row" style="margin-top:6px">
+        <button data-axis="Z" data-sign="1" style="flex:1">Z+</button>
+        <button data-axis="Z" data-sign="-1" style="flex:1">Z−</button>
+      </div>`;
+    $('jogArea').innerHTML = `<div class="jogpad">${pad.map(cell).join('')}</div>${zrow}`;
+    $('jogArea').querySelectorAll('button[data-axis]').forEach((b) => {
+      b.onclick = () => doJog(b.dataset.axis, +b.dataset.sign);
+    });
+    const names = { base: '基座坐标系', tool: '工具坐标系', user: '用户坐标系' };
+    $('modeHint').textContent = S.mode === 'user' && !S.userFrame
+      ? '用户坐标系还没建立，先在第 4 区做三点法；此时暂按基座方向点动。'
+      : `${names[S.mode]}：无论关节角怎么变，按一下 X 键末端就沿当前坐标系的 X 轴走 ${$('stepLinear').value} mm。`;
+  }
+}
+
+/* ---------------- 工具坐标系四点法 ---------------- */
+
+/* 台面上的标定针：红球 + 垂到地面的细线，方便看出刀尖有没有真的碰到它 */
+function buildNeedleMarker(p) {
+  const g = new THREE.Group();
+  g.userData.kind = 'needle';
+  const ball = new THREE.Mesh(
+    new THREE.SphereGeometry(0.085, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0xff5252, emissive: 0x8c1a1a, emissiveIntensity: 0.6 })
+  );
+  ball.position.set(p[0], p[1], p[2]);
+  g.add(ball);
+  const geo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(p[0], p[1], p[2]),
+    new THREE.Vector3(p[0], GROUND_Y, p[2])
+  ]);
+  const line = new THREE.Line(geo, new THREE.LineDashedMaterial({
+    color: 0xff5252, dashSize: 0.35, gapSize: 0.25, transparent: true, opacity: 0.5
+  }));
+  line.computeLineDistances();
+  g.add(line);
+  scene.add(g);
+}
+
+/* 自动示教：把真值刀尖 IK 到针尖上，选 4 个姿态尽量散开的位形 */
+function buildTeachQueue() {
+  const seeds = [
+    [0, 0, 0, 0, 0, 0],
+    [30, -20, 35, 20, 15, 0],
+    [-25, 10, -30, -15, -25, 0],
+    [15, -35, 20, -25, 30, 0],
+    [-35, 25, -15, 30, -20, 0],
+    [40, 5, 40, 10, 5, 0],
+    [-45, -5, 25, -10, -30, 0],
+    [20, 30, -25, 25, 20, 0]
+  ].map((a) => a.map((v) => v * D2R));
+
+  const cand = [];
+  for (const seed of seeds) {
+    const r = solveTipIK({
+      model: S.model, q0: seed, target: S.needle,
+      toolOffset: S.truthOffset, maxIter: 200, tol: 1e-8
+    });
+    if (r.ok && r.error < 1e-6) cand.push(r.q);
+  }
+  // 贪心挑姿态最分散的一组（两两之间尽量转得多）
+  const rest = cand.slice();
+  const picked = [rest.shift()];
+  const angleBetween = (qa, qb) => {
+    const Ra = flangePoseNested(S.model, qa).R;
+    const Rb = flangePoseNested(S.model, qb).R;
+    let tr = 0;
+    for (let k = 0; k < 3; k++) for (let i = 0; i < 3; i++) tr += Ra[k][i] * Rb[k][i];
+    return radToDeg(Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2))));
+  };
+  while (picked.length < 4 && rest.length) {
+    let best = 0, bestScore = -1;
+    rest.forEach((q, i) => {
+      const score = Math.min(...picked.map((p) => angleBetween(p, q)));
+      if (score > bestScore) { bestScore = score; best = i; }
+    });
+    picked.push(rest.splice(best, 1)[0]);
+  }
+  S.teachQueue = picked;
+  log(`自动示教队列就绪：${picked.length} 个姿态（候选 ${cand.length}/${seeds.length} 个能对到针尖）`);
+}
+
+function autoTeach() {
+  if (!S.model || !S.needle) { log('先加载模型。'); return; }
+  const q = S.teachQueue[S.toolPoses.length];
+  if (!q) { log('4 个姿态已经用完了，可以直接点「计算工具坐标系」。'); return; }
+  S.q = q.slice();
+  applyAll();
+  renderJogArea();
+  paint();
+  recordToolPose();
+
+  // 报一下目前这一组姿态的分散程度 —— 越散越抗噪
+  const Rs = S.toolPoses.map((p) => p.R);
+  let minAng = Infinity;
+  for (let i = 0; i < Rs.length; i++) {
+    for (let k = i + 1; k < Rs.length; k++) {
+      let tr = 0;
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) tr += Rs[i][a][b] * Rs[k][a][b];
+      minAng = Math.min(minAng, radToDeg(Math.acos(Math.max(-1, Math.min(1, (tr - 1) / 2)))));
+    }
+  }
+  if (Rs.length > 1) log(`当前 ${Rs.length} 点的最小姿态夹角 ${fmt(minAng, 2)}°（越大越准，别小于 10°）`);
+}
+
+function recalcToolCount() {
+  $('toolCount').textContent = `已记录 ${S.toolPoses.length} 点（至少 4 点，姿态要散开）`;
+  $('btnToolSolve').disabled = S.toolPoses.length < 4;
+}
+
+function recordToolPose() {
+  if (!S.model) return;
+  const pose = flangePoseNested(S.model, S.q);
+  S.toolPoses.push(pose);
+  recalcToolCount();
+
+  const tip = tipNow();
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 14, 12),
+    new THREE.MeshStandardMaterial({ color: 0x4fc3f7, emissive: 0x0a3a52, emissiveIntensity: 0.8 })
+  );
+  // 标记画在"真实刀尖"上（仿真才知道真值），四个标记应该叠在针尖同一点
+  const real = S.truthOffset ? tipPoint(S.model, S.q, S.truthOffset) : tip;
+  m.position.set(real[0], real[1], real[2]);
+  m.userData.kind = 'tool';
+  markerGroup.add(m);
+  paint();
+  const miss = Math.hypot(tip[0] - real[0], tip[1] - real[1], tip[2] - real[2]) * UNIT_MM;
+  log(`工具标定点 #${S.toolPoses.length} 已记录（当前按未标定偏距算，离真实刀尖 ${fmt(miss, 1)} mm）`);
+}
+
+function solveTool() {
+  try {
+    const res = solveToolFromPoses(S.toolPoses.map((p) => ({ p: p.p, R: p.R })));
+    S.toolOffset = [...res.offset];
+    S.hasTool = true;
+    const lenMM = Math.hypot(...res.offset) * UNIT_MM;
+    $('toolResult').style.display = '';
+    const truth = S.truthOffset ? Math.hypot(...S.truthOffset) * UNIT_MM : null;
+    $('toolKv').innerHTML = `
+      <div>偏距 xyz</div><div>${res.offset.map((v) => fmt(v * UNIT_MM, 2)).join(', ')} mm</div>
+      <div>|偏距|</div><div>${fmt(lenMM, 2)} mm</div>
+      <div>四点残差 RMS</div><div>${fmt(res.rms * UNIT_MM, 4)} mm</div>
+      <div>四点残差最大</div><div>${fmt(res.maxError * UNIT_MM, 4)} mm</div>
+      <div>模型真值</div><div class="dim">${truth === null ? '—' : fmt(truth, 2) + ' mm'}</div>
+      <div>与真值差</div><div class="dim">${truth === null ? '—' : fmt(Math.abs(lenMM - truth), 4) + ' mm'}</div>`;
+    paint();
+    log(`工具坐标系解算完成：|偏距| = ${fmt(lenMM, 2)} mm，残差 RMS = ${fmt(res.rms * UNIT_MM, 4)} mm`);
+  } catch (e) {
+    log(`工具坐标系解算失败：${e.message}`);
+  }
+}
+
+/* ---------------- 用户坐标系三点法 ---------------- */
+function recalcUserCount() {
+  $('userCount').textContent = `已记录 ${S.userPoints.length} / 3 点`;
+  $('btnUserSolve').disabled = S.userPoints.length < 3;
+}
+
+function recordUserPoint(idx) {
+  if (!S.model) return;
+  if (!S.hasTool) log('提醒：还没标定工具坐标系，此刻记录的是法兰原点位置 —— 建议先做第 3 区。');
+  const tip = tipNow();
+  S.userPoints[idx] = tip.slice();
+  recalcUserCount();
+  const cols = [0xff7043, 0xffd54f, 0x4dd0e1];
+  const m = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 14, 12),
+    new THREE.MeshStandardMaterial({ color: cols[idx], emissive: cols[idx], emissiveIntensity: 0.35 })
+  );
+  m.position.set(tip[0], tip[1], tip[2]);
+  m.userData.kind = 'user' + idx;
+  markerGroup.add(m);
+  log(`用户标定点 ${['O', 'X', 'Y'][idx]} 已记录：${tip.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm`);
+}
+
+function solveUser() {
+  try {
+    const [p0, p1, p2] = S.userPoints;
+    const frame = makeUserFrame(p0, p1, p2);
+    const ver = verifyUserFrame(frame, [p0, p1, p2]);
+    const rt = roundTripError(frame, [p0, p1, p2]);
+    S.userFrame = frame;
+
+    const inUser = [p0, p1, p2].map((p) => pointToUser(frame, p));
+    const d01 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * UNIT_MM;
+    const tiltDeg = radToDeg(Math.acos(Math.max(-1, Math.min(1, frame.z[1]))));
+
+    $('userResult').style.display = '';
+    $('userKv').innerHTML = `
+      <div>原点 O</div><div>${frame.origin.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm</div>
+      <div>X 轴</div><div>${frame.x.map((v) => fmt(v, 4)).join(', ')}</div>
+      <div>Y 轴</div><div>${frame.y.map((v) => fmt(v, 4)).join(', ')}</div>
+      <div>Z 轴</div><div>${frame.z.map((v) => fmt(v, 4)).join(', ')}</div>
+      <div>正交性误差</div><div>${ver.maxOrthogonality.toExponential(2)}</div>
+      <div>往返误差</div><div>${fmt(rt * UNIT_MM, 6)} mm</div>
+      <div>三点在用户系</div><div>${inUser.map((p) => `(${p.map((v) => fmt(v * UNIT_MM, 1)).join(', ')})`).join(' ')}</div>
+      <div>O→X 距离</div><div>${fmt(d01, 1)} mm</div>
+      <div>Z 轴倾斜</div><div>${fmt(tiltDeg, 2)}°</div>`;
+    paint();
+    log(`用户坐标系解算完成：正交性 ${ver.maxOrthogonality.toExponential(2)}，往返误差 ${fmt(rt * UNIT_MM, 6)} mm`);
+  } catch (e) {
+    log(`用户坐标系解算失败：${e.message}`);
+  }
+}
+
+/* 仿真示教：把刀尖依次送到一块 18° 斜面工件的 O / X / Y 三点上 */
+function autoUserTeach() {
+  if (!S.model || !S.needle) { log('先加载模型。'); return; }
+  const tilt = degToRad(18), yaw = degToRad(25);
+  const cz = Math.cos(yaw), sz = Math.sin(yaw);
+  const cx = Math.cos(tilt), sx = Math.sin(tilt);
+  // R = rotZ(yaw) · rotX(tilt)
+  const R = [
+    [cz, -sz * cx, sz * sx],
+    [sz, cz * cx, -cz * sx],
+    [0, sx, cx]
+  ];
+  const col = (m, k) => [m[0][k], m[1][k], m[2][k]];
+  const ux = col(R, 0), uy = col(R, 1);
+  const O = S.needle;
+  const targets = [
+    O,
+    [O[0] + ux[0] * 2.0, O[1] + ux[1] * 2.0, O[2] + ux[2] * 2.0],
+    [O[0] + uy[0] * 1.5, O[1] + uy[1] * 1.5, O[2] + uy[2] * 1.5]
+  ];
+
+  S.userPoints = [];
+  markerGroup.children.filter((c) => String(c.userData.kind).startsWith('user'))
+    .forEach((c) => markerGroup.remove(c));
+
+  let ok = 0;
+  for (let i = 0; i < 3; i++) {
+    const r = solveTipIK({
+      model: S.model, q0: S.q, target: targets[i],
+      toolOffset: S.hasTool ? S.toolOffset : S.truthOffset, maxIter: 220, tol: 1e-7
+    });
+    if (!r.ok || r.error > 1e-5) { log(`第 ${i + 1} 点对不上（残差 ${fmt(r.error * UNIT_MM, 3)} mm）`); continue; }
+    S.q = r.q.slice();
+    applyAll();
+    recordUserPoint(i);
+    ok++;
+  }
+  recalcUserCount();
+  renderJogArea();
+  paint();
+  log(`仿真示教完成：${ok}/3 点已记录（工件倾角 18°、绕 Z 转 25°）`);
+}
+
+/* ---------------- 保存 / 导出 ---------------- */
+function buildRecord() {
+  return {
+    meta: {
+      madeAt: new Date().toISOString(),
+      unit: `1 模型单位 = ${UNIT_MM} mm`,
+      joints: S.joints.map((j) => j.name),
+      toolPointCount: S.toolPoses.length,
+      userPointCount: S.userPoints.length
+    },
+    tool: S.hasTool ? { offset: [...S.toolOffset], offsetMM: S.toolOffset.map((v) => v * UNIT_MM) } : null,
+    user: S.userFrame ? {
+      origin: [...S.userFrame.origin],
+      x: [...S.userFrame.x], y: [...S.userFrame.y], z: [...S.userFrame.z]
+    } : null,
+    jogRows: S.jogRows
+  };
+}
+
+function save() {
+  const rec = buildRecord();
+  localStorage.setItem(STORE_KEY, JSON.stringify(rec));
+  S.savedCalib = rec;
+  $('saveInfo').textContent = `已保存 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
+  log('校正记录已保存到浏览器 localStorage。');
+}
+
+function loadSaved() {
+  const raw = localStorage.getItem(STORE_KEY);
+  if (!raw) { log('浏览器里没有保存过的校正记录。'); return; }
+  try {
+    const rec = JSON.parse(raw);
+    S.savedCalib = rec;
+    if (rec.tool && Array.isArray(rec.tool.offset)) {
+      S.toolOffset = [...rec.tool.offset];
+      S.hasTool = true;
+      paint();
+      log(`已恢复工具偏距：${S.toolOffset.map((v) => fmt(v, 5)).join(', ')} u`);
+    }
+    if (rec.user) {
+      S.userFrame = {
+        origin: rec.user.origin.slice(), x: rec.user.x.slice(),
+        y: rec.user.y.slice(), z: rec.user.z.slice()
+      };
+      log('已恢复用户坐标系。');
+    }
+    if (rec.jogRows) { S.jogRows = rec.jogRows; renderJogTable(); }
+    $('saveInfo').textContent = `读取于 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
+  } catch (e) {
+    log(`读取失败：${e.message}`);
+  }
+}
+
+function exportJson() {
+  const rec = buildRecord();
+  const blob = new Blob([JSON.stringify(rec, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'coord-calibration.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  log('已导出 coord-calibration.json');
+}
+
+/* ---------------- 渲染循环 ---------------- */
+function paint() {
+  const tip = tipNow();
+  if (tip) {
+    tipBall.visible = true;
+    tipBall.position.set(tip[0], tip[1], tip[2]);
+    $('hudLine2').textContent =
+      `刀尖 ${tip.map((v) => fmt(v * UNIT_MM, 1)).join(', ')} mm` +
+      (S.hasTool ? ' · 已标定' : ' · 未标定');
+  } else {
+    $('hudLine2').textContent = '';
+  }
+  paintTriads();
+  // 关节角读数
+  S.joints.forEach((j, i) => {
+    const el = $('jv' + i);
+    if (el) el.textContent = `${fmt(radToDeg(S.q[i]), 2)}°`;
+  });
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+  renderer.render(scene, camera);
+}
+
+window.addEventListener('resize', () => {
+  const w = viewEl.clientWidth, h = viewEl.clientHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+});
+
+/* ---------------- 事件绑定 ---------------- */
+$('btnLoad').onclick = () => loadAll().catch((e) => log('加载失败：' + e.message));
+$('btnToolRec').onclick = recordToolPose;
+$('btnToolAuto').onclick = autoTeach;
+$('btnToolClear').onclick = () => {
+  S.toolPoses = [];
+  markerGroup.children.filter((c) => c.userData.kind === 'tool').forEach((c) => markerGroup.remove(c));
+  recalcToolCount();
+  $('toolResult').style.display = 'none';
+  log('已清除工具标定点。');
+};
+$('btnToolSolve').onclick = solveTool;
+$('btnUserP0').onclick = () => recordUserPoint(0);
+$('btnUserP1').onclick = () => recordUserPoint(1);
+$('btnUserP2').onclick = () => recordUserPoint(2);
+$('btnUserAuto').onclick = autoUserTeach;
+$('btnUserClear').onclick = () => {
+  S.userPoints = [];
+  markerGroup.children.filter((c) => String(c.userData.kind).startsWith('user')).forEach((c) => markerGroup.remove(c));
+  recalcUserCount();
+  S.userFrame = null;
+  $('userResult').style.display = 'none';
+  paint();
+  log('已清除用户标定点与用户坐标系。');
+};
+$('btnUserSolve').onclick = solveUser;
+$('btnHome').onclick = () => {
+  S.q = new Array(S.joints.length).fill(0);
+  applyAll();
+  renderJogArea();
+  paint();
+  log('已回零位。');
+};
+$('btnClearJog').onclick = () => { S.jogRows = []; renderJogTable(); };
+$('btnSave').onclick = save;
+$('btnLoadSaved').onclick = loadSaved;
+$('btnExport').onclick = exportJson;
+
+/* ---------------- 启动 ---------------- */
+renderModeButtons();
+renderJogArea();
+renderJogTable();
+recalcToolCount();
+recalcUserCount();
+animate();
+log('工作台就绪。先点「加载六轴模型 + 标定参数」。');
+log('流程：① 摆几个姿态记录工具标定点 → 算工具系；② 示教三点算用户系；③ 切四种坐标形式点动，看方向偏差是否为 0。');
+</script>
+</body>
+</html>

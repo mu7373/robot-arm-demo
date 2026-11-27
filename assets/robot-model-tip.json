@@ -1,0 +1,427 @@
+{
+ "model": "hanz_robot_6dof_tip",
+ "source": "robot_articulated_tip.glb（实验二课程素材）",
+ "units": "1 model unit = 100 mm",
+ "note": "父链已修正：J1 从 robot-arm 改挂到 J0 下并补偿局部变换（零位位姿不变），J0 因此成为真正的底座偏航。所有关节绕各自节点局部 +Y 旋转（实测判定见 src/analysis/axisDecision.md）。本文件是运行时唯一事实源，不采信 joint_map.json 的 translation / motion_axis / dh。",
+ "jointOrder": [
+  "J0",
+  "J1",
+  "J2",
+  "J3",
+  "J4",
+  "J5"
+ ],
+ "tcpNode": "tcp",
+ "flangeNode": "link_flange",
+ "toolNode": "tooltip",
+ "toolTipLocal": [
+  -0.01015371,
+  2.79508781,
+  0.0245132
+ ],
+ "toolTipInTcp": [
+  -0.01116101,
+  0.01705587,
+  -2.85236265
+ ],
+ "toolOffsetFlange": [
+  -0.01116101,
+  0.01705587,
+  -2.85236265
+ ],
+ "zeroTcp": [
+  -1.600983,
+  12.491083,
+  -5.126748
+ ],
+ "nodes": [
+  {
+   "name": "robot-arm",
+   "parent": null,
+   "translation": [
+    -0.52760416,
+    0.0,
+    -4.56000757
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "J0",
+   "parent": "robot-arm",
+   "translation": [
+    -1.29539585,
+    -0.72359997,
+    3.87640762
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_0",
+   "parent": "J0",
+   "translation": [
+    -3.016e-05,
+    1.89648986,
+    -3.624e-05
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "J1",
+   "parent": "J0",
+   "translation": [
+    4.14808989,
+    5.18651158,
+    -0.04288983
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.70710682,
+    0.70710675
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_1",
+   "parent": "J1",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "J2",
+   "parent": "link_1",
+   "translation": [
+    4.76760006,
+    5.68682241,
+    4.03969383
+   ],
+   "rotation": [
+    -0.70710683,
+    0.0,
+    0.70710683,
+    8e-08
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_2",
+   "parent": "J2",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "J3",
+   "parent": "link_2",
+   "translation": [
+    -0.73835045,
+    1.64509833,
+    0.38924649
+   ],
+   "rotation": [
+    -0.33196658,
+    0.0,
+    -0.62433827,
+    0.70710671
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_3",
+   "parent": "J3",
+   "translation": [
+    0.0,
+    0.0,
+    -5.01e-06
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "J4",
+   "parent": "link_3",
+   "translation": [
+    -2.56297708,
+    7.65972042,
+    1.32697618
+   ],
+   "rotation": [
+    -0.33196643,
+    0.0,
+    -0.62433839,
+    0.70710671
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_4",
+   "parent": "J4",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "J5",
+   "parent": "link_4",
+   "translation": [
+    -1.40615797,
+    2.77130294,
+    2.05173635
+   ],
+   "rotation": [
+    -0.58621806,
+    0.0,
+    -0.39540923,
+    0.70710671
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "link_5",
+   "parent": "J5",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "link_flange",
+   "parent": "link_5",
+   "translation": [
+    -0.00561991,
+    0.05727443,
+    -0.00500567
+   ],
+   "rotation": [
+    -0.62433827,
+    0.3319664,
+    0.33196652,
+    0.62433827
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "tcp",
+   "parent": "link_flange",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": false
+  },
+  {
+   "name": "tooltip",
+   "parent": "J5",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "rotation": [
+    -0.88294774,
+    0.0,
+    0.46947137,
+    1.4e-07
+   ],
+   "hasMesh": true
+  },
+  {
+   "name": "link_base",
+   "parent": "robot-arm",
+   "translation": [
+    -1.29542565,
+    -0.72355092,
+    3.87637138
+   ],
+   "rotation": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hasMesh": true
+  }
+ ],
+ "joints": [
+  {
+   "name": "J0",
+   "node": "J0",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -180,
+    180
+   ],
+   "qZero": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "J1",
+   "node": "J1",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -120,
+    120
+   ],
+   "qZero": [
+    0.0,
+    0.0,
+    0.70710682,
+    0.70710675
+   ]
+  },
+  {
+   "name": "J2",
+   "node": "J2",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -120,
+    120
+   ],
+   "qZero": [
+    -0.70710678,
+    0.0,
+    0.70710678,
+    8e-08
+   ]
+  },
+  {
+   "name": "J3",
+   "node": "J3",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -90,
+    90
+   ],
+   "qZero": [
+    -0.33196658,
+    0.0,
+    -0.62433826,
+    0.70710673
+   ]
+  },
+  {
+   "name": "J4",
+   "node": "J4",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -120,
+    120
+   ],
+   "qZero": [
+    -0.33196644,
+    0.0,
+    -0.6243384,
+    0.70710668
+   ]
+  },
+  {
+   "name": "J5",
+   "node": "J5",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "limitDeg": [
+    -180,
+    180
+   ],
+   "qZero": [
+    -0.58621805,
+    0.0,
+    -0.39540922,
+    0.70710674
+   ]
+  }
+ ]
+}
